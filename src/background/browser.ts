@@ -8,6 +8,10 @@ export const SNAPSHOT_CLOSE = '</page_snapshot>'
 const SNAPSHOT_ELEMENTS = 120
 const SNAPSHOT_TEXT = 2500
 const FULL_TEXT = 12000
+/** Light mode: roughly a third of the page text and a quarter of the elements. */
+const LIGHT_ELEMENTS = 30
+const LIGHT_TEXT = 800
+const LIGHT_FULL_TEXT = 4000
 
 function isOwnPage(url = ''): boolean {
   return url.startsWith(chrome.runtime.getURL(''))
@@ -48,8 +52,10 @@ async function exec<A extends unknown[], R>(tabId: number, func: (...args: A) =>
   }
 }
 
-export async function takeSnapshot(tabId: number, fullText = false): Promise<PageSnapshot> {
-  return exec(tabId, snapshotPage, [SNAPSHOT_ELEMENTS, fullText ? FULL_TEXT : SNAPSHOT_TEXT])
+export async function takeSnapshot(tabId: number, fullText = false, light = false): Promise<PageSnapshot> {
+  const elements = light ? LIGHT_ELEMENTS : SNAPSHOT_ELEMENTS
+  const text = light ? (fullText ? LIGHT_FULL_TEXT : LIGHT_TEXT) : fullText ? FULL_TEXT : SNAPSHOT_TEXT
+  return exec(tabId, snapshotPage, [elements, text])
 }
 
 export async function runAction(tabId: number, req: ActionRequest): Promise<ActionResult> {

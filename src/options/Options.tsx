@@ -248,6 +248,13 @@ export function Options() {
           <option value="">{s.provider === 'gemini' ? 'Same as main model' : 'Off'}</option>
           {[...new Set([...(s.visionModel ? [s.visionModel] : []), ...chat])].map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
+        <label className="mt-4 flex items-start gap-3">
+          <input id="light" type="checkbox" checked={s.lightMode} onChange={(e) => update({ lightMode: e.target.checked })} className="mt-1 size-4 accent-spidy-500" />
+          <span>
+            <span className="block text-[13px] font-medium text-white">Light mode (fewer tokens)</span>
+            <span className={hint}>Sends smaller page snapshots and a shorter history, so tasks fit under rate limits like Groq's free tier. Spidy may miss things lower on a long page. Use “read the whole page” for long articles.</span>
+          </span>
+        </label>
         <div className="mt-4">
           <label htmlFor="steps" className="text-[13px] font-medium text-white">Max steps per request: {s.maxSteps}</label>
           <input id="steps" type="range" min={5} max={50} value={s.maxSteps} onChange={(e) => update({ maxSteps: Number(e.target.value) })} className="mt-2 w-full accent-spidy-500" />

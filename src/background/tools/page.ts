@@ -65,7 +65,7 @@ export const readPage = defineTool({
   run: async ({ full_text }, ctx) => {
     const blocked = await blockedTabMessage(ctx, needTab(ctx))
     if (blocked) return blocked
-    const snap = await takeSnapshot(needTab(ctx), !!full_text)
+    const snap = await takeSnapshot(needTab(ctx), !!full_text, ctx.settings.lightMode)
     ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
     return formatSnapshot(snap)
   },

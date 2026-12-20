@@ -33,7 +33,7 @@ try {
   await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), {
     provider, apiKey: process.env.GROQ_API_KEY ?? 'proxy-injected', voiceKey: 'proxy-injected', model,
     baseUrl: provider === 'gemini' ? GEMINI_URL : 'https://api.groq.com/openai/v1', maxSteps: 15, confirmRisky: true,
-    sttModel: 'whisper-large-v3-turbo', voiceReplies: 'off', realInput: false,
+    sttModel: 'whisper-large-v3-turbo', voiceReplies: 'off', realInput: false, lightMode: process.env.SPIDY_LIGHT === '1',
     visionModel: provider === 'gemini' ? '' : (process.env.SPIDY_VISION ?? 'qwen/qwen3.8-27b'),
   })
   // The settings page opens on install; wait for it so it doesn't hijack the shop tab.

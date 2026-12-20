@@ -18,6 +18,14 @@ export function collapseOldSnapshots(messages: ChatMessage[]): void {
   }
 }
 
+/** Light mode: shortens big tool results from earlier steps (the newest few stay whole). */
+export function shrinkOldToolResults(messages: ChatMessage[], keepRecent = 4, maxChars = 300): void {
+  for (let i = 0; i < messages.length - keepRecent; i++) {
+    const m = messages[i]
+    if (m.role === 'tool' && m.content.length > maxChars + 100) m.content = `${m.content.slice(0, maxChars)}…(older result shortened)`
+  }
+}
+
 /** Keeps the most recent turns within a character budget, cutting only at user-message boundaries. */
 export function trimHistory(messages: ChatMessage[], maxChars = 24_000): ChatMessage[] {
   let total = 0

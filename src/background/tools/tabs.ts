@@ -21,7 +21,7 @@ export async function snapshotText(ctx: ToolContext): Promise<string> {
   const tabId = needTab(ctx)
   const blocked = await blockedTabMessage(ctx, tabId)
   if (blocked) return blocked
-  const snap = await takeSnapshot(tabId)
+  const snap = await takeSnapshot(tabId, false, ctx.settings.lightMode)
   ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
   return formatSnapshot(snap)
 }

@@ -25,6 +25,8 @@ export interface Settings {
   realInput: boolean
   /** Listen for "Hey Spidy" while the side panel is open. */
   wakeWord: boolean
+  /** Sends far less text to the model per step (smaller page snapshots, shorter history) to stay under token limits. */
+  lightMode: boolean
   /** Sites Spidy must never read or act on (one host per entry). */
   blockedSites: string[]
   /** Sites where Spidy asks before every action (on top of the built-in banking/payment list). */
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   visionModel: '',
   realInput: false,
   wakeWord: false,
+  lightMode: false,
   blockedSites: [],
   askSites: [],
   askOnSensitive: true,

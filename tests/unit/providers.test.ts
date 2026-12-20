@@ -51,6 +51,28 @@ describe('providers', () => {
   })
 })
 
+describe('light mode', () => {
+  it('shortens old tool results but keeps the newest ones whole', async () => {
+    const { shrinkOldToolResults } = await import('../../src/background/history')
+    const big = 'x'.repeat(2000)
+    const msgs: ChatMessage[] = [
+      { role: 'user', content: 'go' },
+      { role: 'tool', tool_call_id: 'a', name: 'read_page', content: big },
+      { role: 'tool', tool_call_id: 'b', name: 'read_page', content: 'short' },
+      { role: 'assistant', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'assistant', content: 'c' },
+      { role: 'tool', tool_call_id: 'c', name: 'read_page', content: big },
+    ]
+    shrinkOldToolResults(msgs)
+    expect(msgs[1].content?.length).toBeLessThan(400)
+    expect(msgs[2].content).toBe('short')
+    expect(msgs[6].content).toBe(big)
+  })
+  it('is off by default and survives migration of old settings', () => {
+    expect(DEFAULT_SETTINGS.lightMode).toBe(false)
+    expect(withDefaults({ model: 'x' }).lightMode).toBe(false)
+  })
+})
+
 describe('Gemini compatibility', () => {
   const calls = (extra?: unknown): ChatMessage[] => [
     { role: 'user', content: 'go' },

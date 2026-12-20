@@ -8,7 +8,7 @@ import { isAbort, uid } from '../shared/util'
 import { getTargetTab, normalizeUrl } from './browser'
 import { detachAll } from './debugger-input'
 import { chatStream, friendlyError, type ChatMessage, type ToolCall } from './groq'
-import { collapseOldSnapshots, repairHistory, trimHistory } from './history'
+import { collapseOldSnapshots, repairHistory, shrinkOldToolResults, trimHistory } from './history'
 import type { PageElement } from './page-scripts'
 import { buildSystemPrompt } from './prompts'
 import { toToolDefs, toolsFor, type Tool, type ToolContext } from './tools'
@@ -101,7 +101,11 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     let finished = false
     for (let step = 0; step < settings.maxSteps; step++) {
       collapseOldSnapshots(history)
-      const messages: ChatMessage[] = [{ role: 'system', content: await buildSystemPrompt(ctx, !!opts.unattended) }, ...trimHistory(history)]
+      if (settings.lightMode) shrinkOldToolResults(history)
+      const messages: ChatMessage[] = [
+        { role: 'system', content: await buildSystemPrompt(ctx, !!opts.unattended) },
+        ...trimHistory(history, settings.lightMode ? 8_000 : undefined),
+      ]
       const { content, toolCalls } = await chatStream({
         settings,
         messages,

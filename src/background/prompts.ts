@@ -20,7 +20,7 @@ Current tab: ${current ? `[tab ${current.id}] "${truncate(current.title ?? '', 8
 Open tabs in this window: ${webTabs.length} (call list_tabs for details)
 
 ## What you remember about the user
-${memories.length ? memories.slice(-40).map((m) => `- ${m.text}`).join('\n') : '(nothing yet)'}
+${memories.length ? memories.slice(ctx.settings.lightMode ? -10 : -40).map((m) => `- ${m.text}`).join('\n') : '(nothing yet)'}
 Use these facts when helpful (for example to fill forms or personalise answers). Save new lasting facts with remember only when the user asks or clearly states a preference.
 ${unattended ? '\n## Unattended run\nThis is a scheduled routine and the user is not watching. Do the task, skip anything that needs approval, and finish with a short summary they can read later.\n' : ''}
 ## How to work

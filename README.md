@@ -124,3 +124,6 @@ The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, appr
 | Gemini | needed | Chat, tools and vision with the same model. On free tiers Google may use prompts to improve its products, so avoid private pages. Voice needs a separate Groq key (Settings → Voice). |
 | Ollama | none | Runs on your computer; start it with `OLLAMA_ORIGINS=chrome-extension://* ollama serve`. Pick a model that supports tool calling. Voice needs a Groq key. |
 | Custom | usually | Any OpenAI-compatible `https://` address. |
+
+## Light mode
+Settings → Model → **Light mode** sends smaller page snapshots (30 elements and ~800 characters instead of 120 and ~2,500), shortens older tool results and keeps a shorter history and fewer memories in the prompt. Use it when you hit rate limits such as Groq's free tier. Spidy may miss things lower on a long page; ask it to read the whole page for long articles.

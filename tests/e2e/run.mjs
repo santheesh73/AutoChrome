@@ -264,6 +264,30 @@ try {
       await idle()
     })
 
+    await check('light mode: sends much smaller page snapshots, and the setting is saved from Settings', async () => {
+      await shop.goto(`${base}/long.html`)
+      const lastTool = () => requests[requests.length - 1].messages.filter((m) => m.role === 'tool').at(-1).content
+      await ask('read the bigpage')
+      await panel.getByText('I read the big page.').last().waitFor({ timeout: 10000 })
+      await idle()
+      const normal = lastTool().length
+      await options.reload()
+      await options.getByLabel(/Light mode/).check()
+      await options.getByRole('button', { name: 'Save', exact: true }).click()
+      await options.getByText('Saved. Open Spidy').waitFor({ timeout: 5000 })
+      await panel.reload()
+      await ask('read the bigpage again')
+      await panel.getByText('I read the big page.').nth(1).waitFor({ timeout: 10000 })
+      await idle()
+      const light = lastTool().length
+      assert(light < normal * 0.5, `light snapshot ${light} chars vs normal ${normal}`)
+      assert(lastTool().includes('Interactive elements'), 'light snapshot lost its structure')
+      await options.reload()
+      await options.getByLabel(/Light mode/).uncheck()
+      await options.getByRole('button', { name: 'Save', exact: true }).click()
+      await options.getByText('Saved. Open Spidy').waitFor({ timeout: 5000 })
+    })
+
     await check('security: refuses javascript:/data:/file: addresses', async () => {
       await ask('jsnav please')
       await panel.getByText('I could not open that address.').waitFor({ timeout: 10000 })
