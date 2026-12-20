@@ -1,3 +1,4 @@
+import { apiBase } from '../background/groq'
 import type { Settings } from '../shared/types'
 
 /** Records from the microphone and stops by itself after a pause in speech. */
@@ -92,7 +93,7 @@ export async function transcribe(blob: Blob, settings: Settings): Promise<string
   form.append('model', settings.sttModel)
   form.append('response_format', 'json')
   form.append('temperature', '0')
-  const res = await fetch(`${settings.baseUrl.replace(/\/$/, '')}/audio/transcriptions`, {
+  const res = await fetch(`${apiBase(settings)}/audio/transcriptions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${settings.apiKey}` },
     body: form,

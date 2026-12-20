@@ -213,6 +213,16 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
     return search(document)
   }
 
+  const isSecretField = (input: HTMLInputElement): boolean => {
+    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
+    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''} ${input.placeholder ?? ''}`.toLowerCase()
+    return (
+      input.type === 'password' ||
+      /cc-|current-password|new-password|one-time-code/.test(ac) ||
+      /card.?(number|no)|cvv|cvc|security.?code|passw|\botp\b|one.?time|\bpin\b|\bssn\b|aadhaar|aadhar|pan.?(card|number)|routing.?number|account.?number|\biban\b|secret|api.?key/.test(hint)
+    )
+  }
+
   if (req.kind === 'scroll') {
     const el = find()
     if (el) {
@@ -250,10 +260,8 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
 
   if (req.kind === 'prepare_type') {
     const input = el as HTMLInputElement
-    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
-    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''}`.toLowerCase()
-    if (input.type === 'password' || /cc-|current-password|new-password|one-time-code/.test(ac) || /card.?number|cvv|cvc|security.?code|passw/.test(hint)) {
-      return { ok: false, message: 'BLOCKED: this is a password or payment field. Spidy never types these. Ask the user to fill it in themselves.' }
+    if (isSecretField(input)) {
+      return { ok: false, message: 'BLOCKED: this is a password, payment, ID or one-time-code field. Spidy never types these. Ask the user to fill it in themselves.' }
     }
     el.focus()
     if (req.clear !== false) {
@@ -279,10 +287,8 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
 
   if (req.kind === 'type') {
     const input = el as HTMLInputElement
-    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
-    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''}`.toLowerCase()
-    if (input.type === 'password' || /cc-|current-password|new-password|one-time-code/.test(ac) || /card.?number|cvv|cvc|security.?code|passw/.test(hint)) {
-      return { ok: false, message: 'BLOCKED: this is a password or payment field. Spidy never types these. Ask the user to fill it in themselves.' }
+    if (isSecretField(input)) {
+      return { ok: false, message: 'BLOCKED: this is a password, payment, ID or one-time-code field. Spidy never types these. Ask the user to fill it in themselves.' }
     }
     el.focus()
     const text = req.text ?? ''

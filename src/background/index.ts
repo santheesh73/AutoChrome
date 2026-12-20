@@ -2,6 +2,9 @@ import { PORT_NAME, type PanelToBg } from '../shared/types'
 import { answerConfirm, clearHistory, runAgent, stopRun } from './agent'
 import { initRoutines } from './routines'
 
+// Settings and the API key are only for Spidy's own pages, never for content scripts or web pages.
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {})
+
 // Clicking the toolbar icon (or the keyboard shortcut) opens Spidy in the side panel.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 
@@ -20,6 +23,11 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== PORT_NAME) return
+  // Only Spidy's own pages may drive the agent.
+  if (port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(chrome.runtime.getURL(''))) {
+    port.disconnect()
+    return
+  }
   const windows = new Set<number>()
   const emit = (msg: Parameters<Parameters<typeof runAgent>[0]['emit']>[0]) => {
     try {

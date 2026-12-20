@@ -1,3 +1,4 @@
+import { validateBaseUrl } from '../shared/security'
 import type { Settings } from '../shared/types'
 import { sleep } from '../shared/util'
 
@@ -16,6 +17,13 @@ export type ChatMessage =
 export interface ToolDef {
   type: 'function'
   function: { name: string; description: string; parameters: Record<string, unknown> }
+}
+
+/** The validated API base URL (https, or http on this computer only). */
+export function apiBase(settings: Pick<Settings, 'baseUrl'>): string {
+  const bad = validateBaseUrl(settings.baseUrl)
+  if (bad) throw new GroqError(400, bad, 'insecure_base_url')
+  return settings.baseUrl.replace(/\/$/, '')
 }
 
 export class GroqError extends Error {
@@ -88,7 +96,7 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
       opts.onStatus('The model fumbled a tool call — retrying…')
       messages = [...opts.messages, TOOL_RETRY_HINT]
     }
-    const res = await fetch(`${settings.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+    const res = await fetch(`${apiBase(settings)}/chat/completions`, {
       method: 'POST',
       signal,
       headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' },
@@ -160,7 +168,7 @@ function retryAfterSeconds(header: string | null): number | null {
 
 /** Lists the models available to this API key. */
 export async function listModels(settings: Pick<Settings, 'apiKey' | 'baseUrl'>): Promise<string[]> {
-  const res = await fetch(`${settings.baseUrl.replace(/\/$/, '')}/models`, {
+  const res = await fetch(`${apiBase(settings)}/models`, {
     headers: { Authorization: `Bearer ${settings.apiKey}` },
   })
   if (!res.ok) {
@@ -181,6 +189,7 @@ export const isChatModel = (id: string) => !/whisper|tts|guard|orpheus|playai|di
 export function friendlyError(e: unknown, model: string): { message: string; action?: 'open_settings' } {
   if (e instanceof GroqError) {
     if (e.status === 401) return { message: 'Groq rejected the API key. Check it in Settings.', action: 'open_settings' }
+    if (e.code === 'insecure_base_url') return { message: e.message, action: 'open_settings' }
     if (e.status === 404 || e.code === 'model_not_found' || e.code === 'model_decommissioned')
       return { message: `The model "${model}" isn't available on Groq. Pick another one in Settings.`, action: 'open_settings' }
     if (e.status === 429) return { message: 'Groq rate limit reached. Wait a minute and try again, or pick a lighter model in Settings.' }

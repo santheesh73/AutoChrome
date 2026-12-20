@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GroqError } from '../groq'
+import { apiBase, GroqError } from '../groq'
 import { truncate } from '../../shared/util'
 import { defineTool, needTab } from './types'
 
@@ -14,7 +14,7 @@ export const lookAtScreen = defineTool({
     const tab = await chrome.tabs.get(needTab(ctx))
     if (!tab.active) await chrome.tabs.update(tab.id!, { active: true })
     const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 })
-    const res = await fetch(`${ctx.settings.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+    const res = await fetch(`${apiBase(ctx.settings)}/chat/completions`, {
       method: 'POST',
       signal: ctx.signal,
       headers: { Authorization: `Bearer ${ctx.settings.apiKey}`, 'Content-Type': 'application/json' },

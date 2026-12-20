@@ -8,6 +8,8 @@ export interface ToolContext {
   tabId: number | null
   signal: AbortSignal
   settings: Settings
+  /** What the user actually asked for in this turn (used to tell their intent from page text). */
+  userText: string
   /** Elements from the latest snapshot, by id — used for step labels and safety checks. */
   elements: Map<number, PageElement>
 }
@@ -18,6 +20,8 @@ export interface Tool<S extends z.ZodObject = z.ZodObject> {
   schema: S
   /** Short human-readable label for the step log, e.g. 'Click "Search"'. */
   label: (args: z.infer<S>, ctx: ToolContext) => string
+  /** Ask even when "Ask before risky actions" is off (for actions a web page could trick Spidy into). */
+  mandatory?: boolean
   /** Returns a reason when the action needs the user's approval first. */
   confirm?: (args: z.infer<S>, ctx: ToolContext) => string | null
   run: (args: z.infer<S>, ctx: ToolContext) => Promise<string>

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { isChatModel, isSpeechModel, listModels } from '../background/groq'
 import { Logo } from '../shared/Logo'
+import { clearAudit, getAudit, type AuditEntry } from '../shared/audit'
+import { parseSiteList, validateBaseUrl } from '../shared/security'
 import { getMemories, getRoutines, getSettings, onStorageKey, saveSettings, setMemories, setRoutines } from '../shared/settings'
 import { DEFAULT_SETTINGS, type Memory, type Routine, type RoutineSchedule, type Settings } from '../shared/types'
 import { uid } from '../shared/util'
@@ -17,10 +19,15 @@ export function Options() {
   const [showKey, setShowKey] = useState(false)
   const [check, setCheck] = useState<Check>({ state: 'idle' })
   const [saved, setSaved] = useState(false)
+  const [blockedText, setBlockedText] = useState('')
+  const [askText, setAskText] = useState('')
+  const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
     void getSettings().then((loaded) => {
       setS(loaded)
+      setBlockedText(loaded.blockedSites.join('\n'))
+      setAskText(loaded.askSites.join('\n'))
       if (loaded.apiKey) void runCheck(loaded)
     })
     if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 200)
@@ -41,8 +48,18 @@ export function Options() {
     setSaved(false)
   }
   const save = async () => {
-    const trimmed = { ...s, apiKey: s.apiKey.trim(), baseUrl: s.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl }
+    const baseUrl = s.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl
+    const bad = validateBaseUrl(baseUrl)
+    if (bad) {
+      setSaveError(bad)
+      setSaved(false)
+      return
+    }
+    setSaveError('')
+    const trimmed = { ...s, apiKey: s.apiKey.trim(), baseUrl, blockedSites: parseSiteList(blockedText), askSites: parseSiteList(askText) }
     setS(await saveSettings(trimmed))
+    setBlockedText(trimmed.blockedSites.join('\n'))
+    setAskText(trimmed.askSites.join('\n'))
     setSaved(true)
     if (trimmed.apiKey) void runCheck(trimmed)
   }
@@ -173,15 +190,40 @@ export function Options() {
         </details>
       </section>
 
+      <section className={card} id="security">
+        <h2 className={h2}>Privacy and security</h2>
+        <p className={hint}>What Spidy is allowed to touch, and what it did.</p>
+        <label className="mt-4 flex items-start gap-3">
+          <input type="checkbox" checked={s.askOnSensitive} onChange={(e) => update({ askOnSensitive: e.target.checked })} className="mt-1 size-4 accent-spidy-500" />
+          <span>
+            <span className="block text-[13px] font-medium text-white">Ask before acting on sensitive sites</span>
+            <span className="block text-[12.5px] text-ink-400">Banking, payments, password managers, account pages and government sites. Spidy may read them but asks before every click or keystroke.</span>
+          </span>
+        </label>
+        <label htmlFor="blocked" className="mt-4 block text-[13px] font-medium text-white">Blocked sites</label>
+        <p className={hint}>Spidy will never read or act on these (one per line, e.g. mybank.com). Subdomains are included.</p>
+        <textarea id="blocked" rows={3} value={blockedText} onChange={(e) => { setBlockedText(e.target.value); setSaved(false) }} placeholder="mybank.com" className={`${input} mt-2 resize-y font-mono`} />
+        <label htmlFor="asksites" className="mt-4 block text-[13px] font-medium text-white">Always ask on these sites</label>
+        <textarea id="asksites" rows={2} value={askText} onChange={(e) => { setAskText(e.target.value); setSaved(false) }} placeholder="work-admin.example.com" className={`${input} mt-2 resize-y font-mono`} />
+        <ul className="mt-4 space-y-1 text-[12.5px] text-ink-400">
+          <li>• Spidy never types passwords, card numbers, ID numbers or one-time codes, and removes card and ID numbers from pages before the AI sees them.</li>
+          <li>• Page text is treated as untrusted. If a page tries to give the AI instructions, Spidy flags it and ignores them.</li>
+          <li>• Spidy only opens http(s) pages, and only sends your key to the API address above, over https.</li>
+        </ul>
+      </section>
+
       <div className="sticky bottom-0 -mx-6 mt-5 flex items-center gap-3 border-t border-ink-800 bg-ink-950/90 px-6 py-3 backdrop-blur">
         <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-white hover:bg-spidy-600">
           Save
         </button>
         {saved && <span className="text-[13px] text-emerald-400">Saved. Open Spidy from the toolbar (Ctrl+Shift+Y).</span>}
+        {saveError && <span className="text-[13px] text-red-300" role="alert">{saveError}</span>}
       </div>
 
       <Routines />
       <Memories />
+      <ActivityLog />
+      <DeleteData />
     </div>
   )
 }
@@ -332,6 +374,62 @@ function Routines() {
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+function ActivityLog() {
+  const [items, setItems] = useState<AuditEntry[]>([])
+  useEffect(() => {
+    void getAudit().then(setItems)
+    return onStorageKey<AuditEntry[]>('audit', (a) => setItems(a ?? []))
+  }, [])
+  const icon = { ok: '✓', error: '✗', denied: '⊘', running: '…' } as const
+  return (
+    <section className={card} id="activity">
+      <div className="flex items-center">
+        <h2 className={`${h2} flex-1`}>Activity log</h2>
+        {items.length > 0 && (
+          <button onClick={() => void clearAudit()} className="text-[12.5px] text-ink-400 hover:text-white">Clear</button>
+        )}
+      </div>
+      <p className={hint}>Everything Spidy did, stored only in this browser (last 200 actions).</p>
+      <ul className="mt-3 max-h-72 space-y-1 overflow-y-auto">
+        {items.length === 0 && <li className="text-[12.5px] text-ink-500">Nothing yet.</li>}
+        {[...items].reverse().map((a, i) => (
+          <li key={i} className="flex gap-2 rounded-md bg-ink-950 px-2.5 py-1.5 text-[12px]">
+            <span className={a.status === 'ok' ? 'text-emerald-400' : a.status === 'denied' ? 'text-ink-500' : 'text-red-400'}>{icon[a.status]}</span>
+            <span className="min-w-0 flex-1 text-ink-200">
+              {a.label}
+              {a.host && <span className="text-ink-500"> · {a.host}</span>}
+              {a.note && <span className="text-amber-300/80"> · {a.note}</span>}
+            </span>
+            <span className="shrink-0 text-ink-500">{new Date(a.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function DeleteData() {
+  const [done, setDone] = useState(false)
+  const wipe = async () => {
+    if (!confirm('Delete your API key, settings, memories, routines, activity log and chat history from this browser?')) return
+    await chrome.storage.local.clear()
+    await chrome.storage.session.clear()
+    await chrome.permissions.remove({ permissions: ['debugger'] }).catch(() => {})
+    setDone(true)
+    setTimeout(() => location.reload(), 1200)
+  }
+  return (
+    <section className={`${card} mb-10`} id="danger">
+      <h2 className={h2}>Delete all my data</h2>
+      <p className={hint}>Removes everything Spidy stores in this browser, including your API key. You can also revoke the key at console.groq.com/keys.</p>
+      <button onClick={() => void wipe()} className="mt-3 rounded-lg border border-red-500/40 px-4 py-1.5 text-[13px] font-medium text-red-300 hover:bg-red-500/10">
+        Delete everything
+      </button>
+      {done && <span className="ml-3 text-[13px] text-emerald-400">Deleted.</span>}
     </section>
   )
 }

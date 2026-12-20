@@ -1,10 +1,26 @@
 import { z } from 'zod'
 import { formatSnapshot, normalizeUrl, searchUrl, takeSnapshot, waitForLoad } from '../browser'
+import { hostOf, siteRule, type SiteRule } from '../../shared/security'
 import { defineTool, needTab, type ToolContext } from './types'
 import { truncate } from '../../shared/util'
 
-async function snapshotText(ctx: ToolContext): Promise<string> {
+export const blockedMessage = (host: string) =>
+  `BLOCKED: "${host}" is on the user's blocked-sites list. Spidy must not read or act on it. Tell the user, and do not try another way to reach it.`
+
+export function ruleFor(ctx: ToolContext, url: string | undefined): SiteRule {
+  return siteRule(url, ctx.settings)
+}
+
+/** Refuses to read a tab that is (or redirected to) a blocked site. */
+export async function blockedTabMessage(ctx: ToolContext, tabId: number): Promise<string | null> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  return ruleFor(ctx, tab?.url) === 'blocked' ? blockedMessage(hostOf(tab?.url)) : null
+}
+
+export async function snapshotText(ctx: ToolContext): Promise<string> {
   const tabId = needTab(ctx)
+  const blocked = await blockedTabMessage(ctx, tabId)
+  if (blocked) return blocked
   const snap = await takeSnapshot(tabId)
   ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
   return formatSnapshot(snap)
@@ -118,4 +134,3 @@ export const reload = defineTool({
   },
 })
 
-export { snapshotText }

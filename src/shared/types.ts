@@ -16,6 +16,12 @@ export interface Settings {
   realInput: boolean
   /** Listen for "Hey Spidy" while the side panel is open. */
   wakeWord: boolean
+  /** Sites Spidy must never read or act on (one host per entry). */
+  blockedSites: string[]
+  /** Sites where Spidy asks before every action (on top of the built-in banking/payment list). */
+  askSites: string[]
+  /** Ask before acting on banking, payment, password-manager, account and government sites. */
+  askOnSensitive: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -29,6 +35,9 @@ export const DEFAULT_SETTINGS: Settings = {
   visionModel: '',
   realInput: false,
   wakeWord: false,
+  blockedSites: [],
+  askSites: [],
+  askOnSensitive: true,
 }
 
 export interface Memory {

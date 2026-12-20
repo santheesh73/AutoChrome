@@ -106,8 +106,9 @@ export function initRoutines(): void {
   })
 
   // Lets the settings page test a routine exactly as the schedule would run it.
-  chrome.runtime.onMessage.addListener((msg: { type?: string; id?: string }, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((msg: { type?: string; id?: string }, sender, sendResponse) => {
     if (msg?.type !== 'run_routine_now') return
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return
     void getRoutines().then(async (all) => {
       const r = all.find((x) => x.id === msg.id)
       if (r) await runRoutineUnattended(r)

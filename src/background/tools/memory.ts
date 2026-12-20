@@ -11,6 +11,12 @@ export const remember = defineTool({
     'Save a lasting fact or preference the user wants you to remember across conversations (e.g. "My name is Asha", "I prefer Amazon.in"). Only when the user asks you to remember something or clearly states a lasting preference. Never store passwords, card numbers or other secrets.',
   schema: z.object({ fact: z.string().min(2).max(300) }),
   label: (a) => `Remember: ${truncate(a.fact, 50)}`,
+  // A web page could try to plant "facts" that steer later chats, so ask unless the user clearly said to remember.
+  mandatory: true,
+  confirm: (a, ctx) =>
+    /\b(remember|note that|keep in mind|don'?t forget|save (this|that))\b/i.test(ctx.userText)
+      ? null
+      : `Spidy wants to save this to its memory: "${truncate(a.fact, 120)}". You did not ask it to remember anything.`,
   run: async ({ fact }) => {
     if (/\b(password|passcode|cvv|cvc|pin|otp)\b|\b\d{12,19}\b/i.test(fact)) return 'Refused: that looks like a secret. Spidy does not store passwords, PINs or card numbers.'
     const memories = await getMemories()

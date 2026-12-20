@@ -3,7 +3,7 @@ import { formatSnapshot, runAction, takeSnapshot, waitForLoad } from '../browser
 import { hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
 import type { ActionRequest, ActionResult } from '../page-scripts'
 import { riskyLabel } from './safety'
-import { snapshotText } from './tabs'
+import { blockedTabMessage, snapshotText } from './tabs'
 import { defineTool, needTab, type ToolContext } from './types'
 import { sleep, truncate } from '../../shared/util'
 
@@ -63,6 +63,8 @@ export const readPage = defineTool({
   schema: z.object({ full_text: z.boolean().optional().describe('Return up to ~12k characters of page text') }),
   label: (a) => (a.full_text ? 'Read the whole page' : 'Read page'),
   run: async ({ full_text }, ctx) => {
+    const blocked = await blockedTabMessage(ctx, needTab(ctx))
+    if (blocked) return blocked
     const snap = await takeSnapshot(needTab(ctx), !!full_text)
     ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
     return formatSnapshot(snap)

@@ -18,6 +18,12 @@ export default defineManifest({
     default_title: 'Open Spidy',
     default_icon: { 16: 'public/icons/icon16.png', 32: 'public/icons/icon32.png' },
   },
+  // No inline or remote scripts, no plugins, no <base>/form hijacking, no remote images (data can't leak via image URLs),
+  // and network calls only over https (or to this computer, for local models).
+  content_security_policy: {
+    extension_pages:
+      "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
+  },
   side_panel: { default_path: 'src/sidepanel/index.html' },
   options_page: 'src/options/index.html',
   background: { service_worker: 'src/background/index.ts', type: 'module' },

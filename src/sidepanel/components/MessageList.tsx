@@ -126,7 +126,14 @@ function PartView({ part }: { part: Part }) {
     case 'text':
       return part.text.trim() ? (
         <div className="md text-[14px] text-ink-100">
-          <Markdown components={{ a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noreferrer" /> }}>{part.text}</Markdown>
+          <Markdown
+            // Images are dropped: a hijacked reply could smuggle your data out in an image URL.
+            disallowedElements={['img']}
+            urlTransform={(url) => (/^(https?:|mailto:)/i.test(url) ? url : '')}
+            components={{ a: ({ node: _n, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}
+          >
+            {part.text}
+          </Markdown>
         </div>
       ) : null
     case 'step':

@@ -1,14 +1,17 @@
 import { z } from 'zod'
+import { appendAudit } from '../shared/audit'
+import { hostOf } from '../shared/security'
 import { getSettings } from '../shared/settings'
 import type { BgToPanel, Step } from '../shared/types'
 import { isAbort, uid } from '../shared/util'
-import { getTargetTab } from './browser'
+import { getTargetTab, normalizeUrl } from './browser'
 import { detachAll } from './debugger-input'
 import { chatStream, friendlyError, type ChatMessage, type ToolCall } from './groq'
 import { collapseOldSnapshots, repairHistory, trimHistory } from './history'
 import type { PageElement } from './page-scripts'
 import { buildSystemPrompt } from './prompts'
 import { toToolDefs, toolsFor, type Tool, type ToolContext } from './tools'
+import { blockedMessage, ruleFor } from './tools/tabs'
 
 const historyKey = (windowId: number) => `history:${windowId}`
 
@@ -88,6 +91,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     tabId: tab?.id ?? null,
     signal: abort.signal,
     settings,
+    userText: opts.text,
     elements: (tab?.id != null && elementCache.get(tab.id)) || new Map(),
   }
   let reply = ''
@@ -143,6 +147,17 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   return reply
 }
 
+const NAV_TOOLS = new Set(['navigate', 'open_tab'])
+const ACTING_TOOLS = new Set(['click', 'type_text', 'select_option', 'press_key'])
+
+function safeUrl(raw: string): string | undefined {
+  try {
+    return normalizeUrl(raw)
+  } catch {
+    return undefined
+  }
+}
+
 async function executeTool(call: ToolCall, ctx: ToolContext, toolMap: Map<string, Tool<any>>, opts: RunOptions): Promise<string> {
   const { emit } = opts
   const tool = toolMap.get(call.function.name)
@@ -165,28 +180,52 @@ async function executeTool(call: ToolCall, ctx: ToolContext, toolMap: Map<string
   }
   update({})
 
-  const reason = tool.confirm?.(args, ctx)
-  if (reason && ctx.settings.confirmRisky) {
+  const tabUrl = async () => (ctx.tabId != null ? (await chrome.tabs.get(ctx.tabId).catch(() => null))?.url : undefined)
+  const record = (status: Step['status'], note?: string) =>
+    void tabUrl().then((url) => appendAudit({ t: Date.now(), tool: tool.name, label: step.label, host: hostOf(url), status, note }).catch(() => {}))
+
+  // Site rules: never touch blocked sites; ask before acting on sensitive ones.
+  let siteReason: string | null = null
+  const target = NAV_TOOLS.has(tool.name) ? safeUrl(String((args as { url?: string }).url ?? '')) : ACTING_TOOLS.has(tool.name) ? await tabUrl() : undefined
+  const rule = ruleFor(ctx, target)
+  if (rule === 'blocked') {
+    update({ status: 'denied', detail: 'Blocked site' })
+    record('denied', 'blocked site')
+    return blockedMessage(hostOf(target))
+  }
+  if (rule === 'sensitive' && ACTING_TOOLS.has(tool.name)) siteReason = `"${hostOf(target)}" is a sensitive site (banking, payments, accounts or one you chose). Spidy asks before every action there.`
+
+  const reason = siteReason ?? tool.confirm?.(args, ctx)
+  const mandatory = !!siteReason || !!tool.mandatory
+  if (reason && (ctx.settings.confirmRisky || mandatory)) {
     if (opts.unattended) {
       update({ status: 'denied', detail: 'Needs approval — not allowed in unattended routines' })
+      record('denied', 'needs approval (unattended)')
       return 'REFUSED: this action needs the user\'s approval, and nobody is watching this scheduled routine. Do not try it again; finish and tell the user what is left for them to do.'
     }
     const allowed = await askConfirm(step.label, reason, ctx.signal, emit)
     if (!allowed) {
       update({ status: 'denied' })
+      record('denied', 'user denied')
       return 'The user DENIED this action. Do not retry it. Tell the user you stopped, and ask what they would like instead.'
     }
   }
 
   try {
     const out = await tool.run(args, ctx)
-    const failed = out.startsWith('Failed:') || out.startsWith('Refused:')
-    update({ status: failed ? 'error' : 'ok', detail: failed ? out.split('\n')[0].replace(/^(Failed|Refused):\s*/, '') : undefined })
+    const failed = out.startsWith('Failed:') || out.startsWith('Refused:') || out.startsWith('BLOCKED:')
+    const injected = out.includes('SECURITY WARNING')
+    update({
+      status: failed ? 'error' : 'ok',
+      detail: failed ? out.split('\n')[0].replace(/^(Failed|Refused):\s*/, '') : injected ? 'This page contains text aimed at AI agents — ignored' : undefined,
+    })
+    record(failed ? 'error' : 'ok', injected ? 'page tried to instruct the AI' : undefined)
     return out
   } catch (e) {
     if (isAbort(e)) throw e
     const message = e instanceof Error ? e.message : String(e)
     update({ status: 'error', detail: message })
+    record('error', message)
     return `Error: ${message}`
   }
 }

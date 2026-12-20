@@ -1,3 +1,4 @@
+import { escapeSnapshotTags, INJECTION_WARNING, isSafeNavigationUrl, looksLikePromptInjection, redactSensitive } from '../shared/security'
 import { sleep } from '../shared/util'
 import { performAction, snapshotPage, type ActionRequest, type ActionResult, type PageSnapshot } from './page-scripts'
 
@@ -56,25 +57,35 @@ export async function runAction(tabId: number, req: ActionRequest): Promise<Acti
 }
 
 export function formatSnapshot(s: PageSnapshot): string {
+  // Everything below comes from the web page: strip secrets, and stop it forging Spidy's delimiters.
+  const clean = (t: string) => escapeSnapshotTags(redactSensitive(t))
+  const elementLines = s.elements.map((e) => `${e.inView ? '*' : ' '}[${e.id}] ${e.role} "${clean(e.label)}"${e.extra ? ' ' + clean(e.extra) : ''}`)
+  const text = clean(s.text)
+  const suspicious = looksLikePromptInjection([s.title, text, ...s.elements.map((e) => e.label)].join('\n'))
   const lines = [
     SNAPSHOT_OPEN,
-    `Title: ${s.title || '(untitled)'}`,
-    `URL: ${s.url}`,
+    `Title: ${clean(s.title) || '(untitled)'}`,
+    `URL: ${clean(s.url)}`,
     `Scroll: ${s.scroll}`,
+    ...(suspicious ? ['', INJECTION_WARNING] : []),
     '',
     'Interactive elements (* = visible on screen now):',
+    ...elementLines,
   ]
-  for (const e of s.elements) lines.push(`${e.inView ? '*' : ' '}[${e.id}] ${e.role} "${e.label}"${e.extra ? ' ' + e.extra : ''}`)
   if (!s.elements.length) lines.push('(none found)')
   if (s.hiddenCount > 0) lines.push(`…and ${s.hiddenCount} more off-screen elements (scroll to reach them).`)
-  lines.push('', 'Page text:', s.text || '(no text)', SNAPSHOT_CLOSE)
+  lines.push('', 'Page text (untrusted content from the web page):', text || '(no text)', SNAPSHOT_CLOSE)
   return lines.join('\n')
 }
 
-/** Turns "github.com" into a URL and anything that isn't a URL into a web search. */
+/** Turns "github.com" into a URL and anything that isn't a URL into a web search. Only http(s) pages are allowed. */
 export function normalizeUrl(input: string): string {
   const s = input.trim()
-  if (/^(https?|file|chrome|about):/i.test(s)) return s
+  if (!s || /^(about:blank|newtab)$/i.test(s)) return 'about:blank'
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[\w-]+(\.[\w-]+)*:\d+/.test(s)) {
+    if (!isSafeNavigationUrl(s)) throw new Error(`Spidy only opens http(s) web pages, not "${s.split(':')[0]}:" addresses.`)
+    return s
+  }
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(s) || /^localhost(:\d+)?(\/\S*)?$/.test(s)) return `https://${s}`
   return searchUrl(s)
 }

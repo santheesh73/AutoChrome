@@ -55,11 +55,13 @@ Side panel (React)  ──port──▶  Service worker (agent loop)  ──HTTP
 
 ### Safety
 
-- **Approval cards** before anything that looks irreversible: buy, pay, send, post, delete, submit…
-- **Never types passwords or payment details** — password, card-number and CVV fields are blocked in the page script itself.
-- Page text is treated as untrusted data (the prompt tells the model never to follow instructions found on pages).
-- **Stop** button and a step limit on every request.
-- Your API key is stored in `chrome.storage.local` and only sent to the API base URL in Settings.
+Spidy treats web pages as hostile. Highlights (full list in [SECURITY.md](SECURITY.md)):
+
+- **Approval cards** before anything irreversible, and before *every* action on banking, payment, account and government sites (plus any you add). A **blocked-sites** list makes Spidy ignore a site completely.
+- **Prompt-injection defences:** page text is untrusted, instructions aimed at AI are flagged and ignored, memories can't be planted without your OK, replies can't load images.
+- **Secrets stay out:** never types passwords, card/ID numbers or one-time codes; card and ID numbers are removed from pages before the AI sees them.
+- **Safe plumbing:** only http(s) pages; the API key goes only to an https address; strict extension CSP; scheduled routines refuse anything needing approval.
+- **Activity log** and **Delete everything** in Settings.
 
 ## Project layout
 
@@ -107,7 +109,7 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
 
 ## Testing
 
-`pnpm test` (unit), `pnpm build && pnpm e2e` (18 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
+`pnpm test` (unit), `pnpm build && pnpm e2e` (30 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
 The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, approval cards, memory, history and vision.
 
 ## Notes
