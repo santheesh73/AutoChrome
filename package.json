@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
-    "zip": "pnpm build && rm -f spidy-extension.zip && cd dist && zip -qr ../spidy-extension.zip ."
+    "zip": "pnpm build && rm -f spidy-extension.zip && cd dist && zip -qr ../spidy-extension.zip .",
+    "webstore": "pnpm build && rm -f spidy-webstore.zip && cd dist && zip -qr -X ../spidy-webstore.zip . -x '*.map' && cd .. && node scripts/check-store-zip.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
