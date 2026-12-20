@@ -99,6 +99,7 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
 ## Voice, memory and routines
 
 - **Voice:** tap the mic (or **Ctrl+Shift+U**). Spidy records, stops after a pause, transcribes with Groq Whisper and answers; replies are read aloud when you spoke (configurable). Chrome asks for mic access once, in a small tab.
+- **Wake word:** turn on "Hey Spidy" in Settings → Voice. While the side panel is open Spidy listens for its name (Chrome's built-in speech recognition), chimes, and then listens for your request — or acts at once on "Hey Spidy, what tabs do I have open?". It can't work with the panel closed, because Chrome won't let an extension open the panel by voice.
 - **Memories:** "remember I'm Asha and I prefer Amazon.in". Manage them in Settings. Passwords and card numbers are refused.
 - **Routines:** save prompts under Settings → Routines. Run them from the ⚡ menu, or schedule them (daily / every N minutes). Scheduled runs happen in the background, post a notification when done, and skip anything needing approval.
 - **Real input (optional):** Settings → "Real mouse and keyboard input" uses `chrome.debugger` for sites that ignore synthetic events. Chrome shows a debugging bar while it works.
@@ -106,10 +107,10 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
 
 ## Testing
 
-`pnpm test` (unit), `pnpm build && pnpm e2e` (17 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
+`pnpm test` (unit), `pnpm build && pnpm e2e` (18 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
 The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, approval cards, memory, history and vision.
 
 ## Notes
 
 - Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically.
-- Not yet done: wake word ("Hey Spidy"), Chrome Web Store packaging.
+- Not yet done: Chrome Web Store packaging.

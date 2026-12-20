@@ -112,7 +112,7 @@ export function App() {
         </div>
       )}
       <MessageList onSuggestion={(t) => submit(t)} routines={routines} onRunRoutine={runRoutine} />
-      <Composer ref={composer} onSubmit={(t, v) => submit(t, v)} />
+      <Composer ref={composer} wakeWord={!!settings?.wakeWord} onSubmit={(t, v) => submit(t, v)} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { getSettings } from '../../shared/settings'
 import { send } from '../connection'
 import { useStore } from '../store'
 import { MicPermissionError, Recorder, startRecording, stopSpeaking, transcribe } from '../voice'
+import { chime, WakeListener, wakeSupported } from '../wakeword'
 
 export interface ComposerHandle {
   startVoice: () => void
@@ -10,7 +11,7 @@ export interface ComposerHandle {
 
 type Mic = { state: 'off' } | { state: 'recording'; level: number } | { state: 'transcribing' }
 
-export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, viaVoice?: boolean) => void }>(function Composer({ onSubmit }, handle) {
+export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, viaVoice?: boolean) => void; wakeWord?: boolean }>(function Composer({ onSubmit, wakeWord }, handle) {
   const busy = useStore((s) => s.busy)
   const windowId = useStore((s) => s.windowId)
   const [text, setText] = useState('')
@@ -18,6 +19,8 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
   const [notice, setNotice] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const recorder = useRef<Recorder | null>(null)
+  const [wakeActive, setWakeActive] = useState(false)
+  const wakeHandlers = useRef({ onSubmit, startVoice: () => {} })
 
   useEffect(() => {
     const el = ref.current
@@ -76,6 +79,37 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
   }
 
   useImperativeHandle(handle, () => ({ startVoice: () => void startVoice() }))
+  wakeHandlers.current = { onSubmit, startVoice: () => void startVoice() }
+
+  // "Hey Spidy": listen while idle; pause while recording, transcribing or working.
+  useEffect(() => {
+    if (!wakeWord || busy || mic.state !== 'off') return
+    if (!wakeSupported()) {
+      setNotice("Wake word needs Chrome's built-in speech recognition, which isn't available here.")
+      return
+    }
+    const listener = new WakeListener({
+      onActive: setWakeActive,
+      onWake: (rest) => {
+        chime()
+        stopSpeaking()
+        if (rest) {
+          setText('')
+          wakeHandlers.current.onSubmit(rest, true)
+        } else wakeHandlers.current.startVoice()
+      },
+      onError: (kind) => {
+        setWakeActive(false)
+        if (kind === 'permission') {
+          setNotice('Allow microphone access in the tab that just opened, then the wake word will work.')
+          void chrome.tabs.create({ url: chrome.runtime.getURL('src/permission/index.html') })
+        } else if (kind === 'network') setNotice("Chrome's speech recognition can't reach its service right now, so \"Hey Spidy\" is paused. Check your connection.")
+        else setNotice("Wake word needs Chrome's built-in speech recognition, which isn't available here.")
+      },
+    })
+    listener.start()
+    return () => listener.stop()
+  }, [wakeWord, busy, mic.state])
 
   const toggleMic = () => (mic.state === 'recording' ? void finishVoice() : mic.state === 'off' ? void startVoice() : undefined)
 
@@ -167,7 +201,13 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
           </button>
         )}
       </div>
-      <p className="mt-1.5 px-1 text-[11px] text-ink-500">Enter to send · Shift+Enter new line · Ctrl+Shift+U to talk</p>
+      <p className="mt-1.5 px-1 text-[11px] text-ink-500">
+        {wakeWord && wakeActive ? (
+          <span className="text-spidy-400">● Listening for “Hey Spidy”</span>
+        ) : (
+          'Enter to send · Shift+Enter new line · Ctrl+Shift+U to talk'
+        )}
+      </p>
     </div>
   )
 })

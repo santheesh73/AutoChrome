@@ -14,6 +14,8 @@ export interface Settings {
   visionModel: string
   /** Use Chrome's debugger API for real mouse/keyboard input (shows a debugging banner). */
   realInput: boolean
+  /** Listen for "Hey Spidy" while the side panel is open. */
+  wakeWord: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceReplies: 'voice',
   visionModel: '',
   realInput: false,
+  wakeWord: false,
 }
 
 export interface Memory {

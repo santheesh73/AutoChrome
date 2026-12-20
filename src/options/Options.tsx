@@ -120,6 +120,16 @@ export function Options() {
             <option key={m} value={m}>{m}</option>
           ))}
         </select>
+        <label className="mt-4 flex items-start gap-3">
+          <input type="checkbox" checked={s.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} className="mt-1 size-4 accent-spidy-500" />
+          <span>
+            <span className="block text-[13px] font-medium text-white">Wake word: say "Hey Spidy"</span>
+            <span className="block text-[12.5px] text-ink-400">
+              Spidy listens for its name while the side panel is open, then starts listening for your request (or acts on it if you say it in the same breath, e.g. "Hey Spidy, what tabs do I have open?").
+              Uses Chrome's built-in speech recognition, which sends audio to Google while it listens. Chrome can't open the panel by voice, so open it first.
+            </span>
+          </span>
+        </label>
         <label htmlFor="voiceReplies" className="mt-4 block text-[13px] font-medium text-white">Read replies aloud</label>
         <select id="voiceReplies" value={s.voiceReplies} onChange={(e) => update({ voiceReplies: e.target.value as Settings['voiceReplies'] })} className={`${input} mt-2`}>
           <option value="voice">When I speak to Spidy</option>

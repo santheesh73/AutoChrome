@@ -158,6 +158,39 @@ try {
       await panel.getByTitle('Spoken').last().waitFor({ timeout: 2000 })
     })
 
+    await check('wake word: "Hey Spidy" starts listening, and a full command runs hands-free', async () => {
+      // Headless Chromium has no speech service, so stand in a fake recogniser we can speak into.
+      await panel.addInitScript(() => {
+        const Fake = class {
+          start() { window.__rec = this; window.__recStarts = (window.__recStarts || 0) + 1 }
+          stop() { this.onend?.() }
+          abort() {}
+        }
+        window.SpeechRecognition = Fake
+        window.webkitSpeechRecognition = Fake
+        window.__hear = (text, isFinal = true) =>
+          window.__rec?.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] })
+      })
+      await sw.evaluate(() => chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, wakeWord: true } })))
+      await panel.reload()
+      await panel.getByText('Listening for “Hey Spidy”').waitFor({ timeout: 5000 })
+
+      await panel.evaluate(() => window.__hear('hello there'))
+      await panel.waitForTimeout(300)
+      assert(!(await panel.getByText('Listening…').isVisible()), 'woke on an unrelated phrase')
+
+      await panel.evaluate(() => window.__hear('hey spidy', false))
+      await panel.getByText('Listening…').waitFor({ timeout: 5000 })
+      await panel.getByRole('button', { name: 'Cancel' }).click()
+      await panel.getByText('Listening for “Hey Spidy”').waitFor({ timeout: 5000 })
+
+      const before = await panel.getByText('What tabs do I have open?').count()
+      await panel.evaluate(() => window.__hear('Hey Spidy, what tabs do I have open?', true))
+      await panel.waitForFunction((n) => document.body.innerText.split('hat tabs do I have open?').length - 1 > n, before, { timeout: 10000 })
+      await idle()
+      await sw.evaluate(() => chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, wakeWord: false } })))
+    })
+
     await check('memory: remembers a fact and uses it in later prompts', async () => {
       await ask('Please remember my name is Asha')
       await panel.getByText("I'll remember that").waitFor({ timeout: 10000 })
