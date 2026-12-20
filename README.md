@@ -130,3 +130,6 @@ Settings → Model → **Light mode** sends smaller page snapshots (30 elements 
 
 ## Chrome Web Store
 `pnpm webstore` builds and checks `spidy-webstore.zip`. Listing text, privacy policy, permission reasons, screenshots and submission steps are in `store/` (start with `store/SUBMIT.md`). Regenerate the screenshots with `node scripts/store-assets.mjs`.
+
+## Website
+`site/` is a static landing page with an **Add to Chrome** button (no build step; host the folder anywhere: Vercel, Netlify, GitHub Pages). Until Spidy is published in the Chrome Web Store, the button downloads the extension and shows the install steps. After publishing, put the store address in `site/config.js` (`STORE_URL`) and the button goes straight to the store. `pnpm site` refreshes the bundled zip; `pnpm site:test` checks the page in Chrome, Firefox and mobile.

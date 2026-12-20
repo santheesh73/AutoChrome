@@ -10,7 +10,9 @@
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
     "zip": "pnpm build && rm -f spidy-extension.zip && cd dist && zip -qr ../spidy-extension.zip .",
-    "webstore": "pnpm build && rm -f spidy-webstore.zip && cd dist && zip -qr -X ../spidy-webstore.zip . -x '*.map' && cd .. && node scripts/check-store-zip.mjs"
+    "webstore": "pnpm build && rm -f spidy-webstore.zip && cd dist && zip -qr -X ../spidy-webstore.zip . -x '*.map' && cd .. && node scripts/check-store-zip.mjs",
+    "site": "pnpm zip && cp spidy-extension.zip site/download/spidy-extension.zip",
+    "site:test": "node scripts/test-site.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

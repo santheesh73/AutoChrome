@@ -7,3 +7,5 @@ spidy-extension.zip
 dist-debug
 spidy-store-assets.zip
 spidy-webstore.zip
+!site/download/spidy-extension.zip
+store/site-*.png

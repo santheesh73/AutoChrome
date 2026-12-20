@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spidy — your AI agent inside Chrome</title>
+<meta name="description" content="Spidy is an AI assistant in Chrome's side panel. Talk to it and it browses, clicks, types and summarises for you. Bring your own Groq or Gemini key, or run a local model.">
+<meta property="og:title" content="Spidy — your AI agent inside Chrome">
+<meta property="og:description" content="Talk to it and it browses, clicks, types and summarises for you. Asks before anything risky.">
+<meta property="og:image" content="img/icon.png">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="#top"><img src="img/icon.png" alt="" width="32" height="32"><span>Spidy</span></a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a><a href="#safe">Safety</a><a href="#models">Models</a><a href="#faq">FAQ</a>
+    <a class="btn btn-small" href="#" data-install>Add to Chrome</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">AI agent for your browser</p>
+      <h1>Your AI agent,<br>right inside Chrome.</h1>
+      <p class="lead">Ask in plain words or just say it. Spidy reads the page, searches, clicks, types and manages your tabs — and asks before anything risky.</p>
+      <div class="cta">
+        <a class="btn" href="#" data-install id="hero-install"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 4.2a5.8 5.8 0 015.2 3.3H12a2.6 2.6 0 00-2.2 1.2L7.2 7.8A5.8 5.8 0 0112 6.2zM6.2 12c0-.7.1-1.3.4-1.9l2.6 4.5a2.6 2.6 0 002.3 1.3l-2.6 4.5A5.8 5.8 0 016.2 12zm7.4 5.8l2.6-4.5c.3-.5.4-1 .4-1.5h5.2a10 10 0 01-8.2 6z"/></svg><span data-install-label>Add to Chrome</span></a>
+        <a class="btn btn-ghost" href="#how">How it works</a>
+      </div>
+      <p class="note" id="install-note">Free and open source. Works in Chrome, Edge, Brave and Vivaldi.</p>
+    </div>
+    <div class="hero-shot">
+      <div class="frame"><div class="frame-bar"><i></i><i></i><i></i></div><img src="img/search.png" alt="Spidy's side panel finding the cheapest laptop on a shop page" width="420" height="780"></div>
+    </div>
+  </section>
+
+  <section id="how" class="section">
+    <h2>Three steps</h2>
+    <ol class="steps">
+      <li><b>1</b><h3>Add it</h3><p>Install Spidy and paste a free Groq or Gemini key. Or run a model on your own computer with Ollama.</p></li>
+      <li><b>2</b><h3>Ask</h3><p>Open the side panel (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>). Type, tap the mic or say “Hey Spidy”.</p></li>
+      <li><b>3</b><h3>Watch it work</h3><p>Every step shows in the panel. Spidy asks before it buys, sends, posts or deletes.</p></li>
+    </ol>
+  </section>
+
+  <section id="features" class="section">
+    <h2>What Spidy can do</h2>
+    <div class="grid">
+      <article><h3>Read and act on pages</h3><p>Summarise, search, click, type, scroll and pick options — even inside web components.</p></article>
+      <article><h3>Manage tabs</h3><p>Open, switch and close tabs, or search the web and report back.</p></article>
+      <article><h3>Voice</h3><p>Push-to-talk, spoken answers and an optional “Hey Spidy” wake word.</p></article>
+      <article><h3>History and bookmarks</h3><p>“Which page did I read about visas last week?” Spidy looks it up when you ask.</p></article>
+      <article><h3>Memory and routines</h3><p>Tell it facts to remember, and schedule routines that run daily or every few minutes.</p></article>
+      <article><h3>Sees the screen</h3><p>With a vision-capable model, Spidy can look at the page when text isn't enough.</p></article>
+    </div>
+  </section>
+
+  <section class="section split">
+    <div>
+      <h2>Voice, hands free</h2>
+      <p>Tap the mic, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>, or turn on the wake word and say “Hey Spidy, what tabs do I have open?”. It answers out loud.</p>
+    </div>
+    <div class="frame small"><div class="frame-bar"><i></i><i></i><i></i></div><img src="img/voice.png" alt="Spidy listening to a voice request" loading="lazy" width="420" height="780"></div>
+  </section>
+
+  <section id="safe" class="section split reverse">
+    <div class="frame small"><div class="frame-bar"><i></i><i></i><i></i></div><img src="img/approval.png" alt="An approval card asking before clicking Buy now" loading="lazy" width="420" height="780"></div>
+    <div>
+      <h2>You stay in control</h2>
+      <ul class="ticks">
+        <li>Asks before it buys, sends, posts, deletes or submits.</li>
+        <li>Never types into password, card or one-time-code fields.</li>
+        <li>Removes card and ID numbers from pages before the AI sees them.</li>
+        <li>Warns when a web page tries to give the AI instructions.</li>
+        <li>Blocked-sites list, activity log and one-click “Delete everything”.</li>
+        <li>No analytics. No server of ours. Your key stays in your browser.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="models" class="section">
+    <h2>Bring your own model</h2>
+    <div class="grid four">
+      <article><h3>Groq</h3><p>Very fast. Free key. Also powers voice.</p></article>
+      <article><h3>Gemini</h3><p>Chat, tools and vision with one model.</p></article>
+      <article><h3>Ollama</h3><p>Runs on your computer. No key, nothing leaves it.</p></article>
+      <article><h3>Custom</h3><p>Any OpenAI-compatible https address.</p></article>
+    </div>
+    <p class="note center">Light mode cuts tokens per step so tasks fit under free-tier limits.</p>
+  </section>
+
+  <section id="faq" class="section narrow">
+    <h2>Questions</h2>
+    <details><summary>Is it free?</summary><p>Spidy is free and open source. You bring your own AI key — Groq and Google AI Studio both offer free keys with limits — or use Ollama locally.</p></details>
+    <details><summary>Where does my data go?</summary><p>Only to the AI provider you pick, over https (or to your own computer with Ollama). Spidy has no server and no analytics. Free tiers of some providers may use prompts to improve their products, so avoid private pages with those, or add them to Blocked sites. <a href="https://github.com/santheesh73/AutoChrome/blob/main/store/PRIVACY.md">Read the privacy policy</a>.</p></details>
+    <details><summary>Why does it need access to all websites?</summary><p>You can ask it to work on any site. It only reads or acts on a page when you give it a task, and you can block sites in Settings.</p></details>
+    <details><summary>Which browsers work?</summary><p>Chrome, Edge, Brave and Vivaldi. Firefox and Safari need separate versions, which aren't available yet.</p></details>
+    <details><summary>Can it buy things or send messages by itself?</summary><p>No. It always asks first, and it never types passwords or card numbers.</p></details>
+  </section>
+
+  <section class="section final">
+    <img src="img/icon.png" alt="" width="72" height="72">
+    <h2>Meet Spidy</h2>
+    <a class="btn" href="#" data-install><span data-install-label>Add to Chrome</span></a>
+  </section>
+</main>
+
+<footer>
+  <p>Spidy is an independent open-source project, not affiliated with Marvel, Disney or any other brand. · <a href="https://github.com/santheesh73/AutoChrome">GitHub</a> · <a href="https://github.com/santheesh73/AutoChrome/blob/main/store/PRIVACY.md">Privacy</a></p>
+</footer>
+
+<dialog id="install-dialog" aria-labelledby="dlg-title">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2 id="dlg-title">Install Spidy</h2>
+  <p class="dl-status" id="dl-status">Your download should start now. <a id="dl-link" href="download/spidy-extension.zip" download>Download again</a></p>
+  <ol class="install-steps">
+    <li><b>Unzip</b> <code>spidy-extension.zip</code> into a folder you will keep (for example Documents/spidy).</li>
+    <li>Open <button class="copy" data-copy="chrome://extensions" title="Copy address"><code>chrome://extensions</code> <span>Copy</span></button> in your browser and turn on <b>Developer mode</b> (top right).</li>
+    <li>Click <b>Load unpacked</b> and choose the unzipped folder.</li>
+    <li>Pin Spidy, add your Groq or Gemini key in Settings, then press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>.</li>
+  </ol>
+  <p class="note">Chrome can't install an extension from a website without the Chrome Web Store, so these steps are needed until Spidy is published there. On Edge use <code>edge://extensions</code>, on Brave <code>brave://extensions</code>.</p>
+</dialog>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
