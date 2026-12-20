@@ -1,5 +1,7 @@
-// End-to-end test: loads the built extension into Chromium and drives the side panel
-// against a local test shop and a scripted fake Groq API (no real API key needed).
+// End-to-end test: loads the built extension into Chromium and drives the side panel and
+// settings page against a local test shop and a scripted fake Groq API (no real key needed).
+//   node tests/e2e/run.mjs                 -> full suite on dist/
+//   DIST=dist-debug REAL_INPUT=1 node ...  -> real (debugger) input suite
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,7 +9,8 @@ import { loadPlaywright } from '../../scripts/pw.mjs'
 import { requests, startServer } from './mock-server.mjs'
 
 const { chromium } = await loadPlaywright()
-const dist = resolve('dist')
+const dist = resolve(process.env.DIST ?? 'dist')
+const realInput = !!process.env.REAL_INPUT
 const shots = resolve('docs')
 mkdirSync(shots, { recursive: true })
 
@@ -19,10 +22,16 @@ const context = await chromium.launchPersistentContext(profile, {
   headless: true,
   viewport: { width: 420, height: 780 },
   deviceScaleFactor: 2,
-  args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
+  args: [
+    `--disable-extensions-except=${dist}`,
+    `--load-extension=${dist}`,
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+  ],
 })
 
 let failures = 0
+let debugPage = null
 async function check(name, fn) {
   const t = Date.now()
   try {
@@ -31,100 +40,203 @@ async function check(name, fn) {
   } catch (e) {
     failures++
     console.log(`  ✗ ${name}\n    ${e.message.split('\n').slice(0, 4).join('\n    ')}`)
+    if (process.env.SPIDY_DEBUG && debugPage) console.log('    panel tail:', JSON.stringify((await debugPage.innerText('body')).slice(-700)))
   }
+}
+const assert = (cond, msg) => {
+  if (!cond) throw new Error(msg)
 }
 
 try {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
   const extId = new URL(sw.url()).host
+  const ext = (path) => `chrome-extension://${extId}/${path}`
 
-  // The options page opens on install. Use it for the "no key" check, then save fake settings.
+  await context.waitForEvent('page', { predicate: (p) => p.url().includes('/options/'), timeout: 3000 }).catch(() => {})
   let options = context.pages().find((p) => p.url().includes('/options/'))
   if (!options) {
     options = await context.newPage()
-    await options.goto(`chrome-extension://${extId}/src/options/index.html`)
+    await options.goto(ext('src/options/index.html'))
   }
   await options.waitForLoadState()
 
-  const shop = context.pages().find((p) => !p.url().startsWith('chrome-extension')) ?? (await context.newPage())
+  const shop = await context.newPage()
   await shop.goto(`${base}/shop.html`)
-
   const panel = await context.newPage()
-  await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html`)
-
-  console.log('Spidy e2e')
-  await check('panel shows the empty state and asks for a key', async () => {
-    await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 5000 })
-    await panel.getByText('Spidy needs a Groq API key').waitFor({ timeout: 5000 })
-  })
-
-  await check('options page validates the key and lists models', async () => {
-    await options.getByPlaceholder('gsk_…').fill('test-key')
-    await options.getByText('Advanced').click()
-    await options.locator('#base').fill(`${base}/v1`)
-    await options.getByRole('button', { name: 'Save' }).click()
-    await options.getByText('Key works — 2 models available').waitFor({ timeout: 5000 })
-    await options.screenshot({ path: join(shots, 'options.png') })
-  })
+  await panel.goto(ext('src/sidepanel/index.html'))
+  debugPage = panel
 
   const ask = async (text) => {
     await panel.getByLabel('Message Spidy').fill(text)
     await panel.getByLabel('Message Spidy').press('Enter')
   }
   const idle = () => panel.getByRole('button', { name: 'Send' }).waitFor({ timeout: 20000 })
+  const lastSystemPrompt = () => requests[requests.length - 1].messages[0].content
 
-  await check('streams a plain reply', async () => {
-    await panel.getByText('Spidy needs a Groq API key').waitFor({ state: 'detached', timeout: 5000 })
-    await ask('hello')
-    await panel.getByText('I live in your browser').waitFor({ timeout: 10000 })
-    await idle()
-  })
+  console.log(`Spidy e2e${realInput ? ' (real input via chrome.debugger)' : ''}`)
 
-  await check('reads the page, types a search, and reports results', async () => {
-    await ask('Search this shop for a laptop')
-    await panel.getByText('The cheapest is').waitFor({ timeout: 20000 })
-    await idle()
-    if (!shop.url().includes('/results?q=laptop')) throw new Error(`shop is at ${shop.url()}`)
-    await panel.getByText('Type "laptop" into "Search products" + Enter').waitFor({ timeout: 2000 })
-    await panel.getByText('₹54,999').waitFor({ timeout: 2000 })
-    await panel.screenshot({ path: join(shots, 'search.png') })
-  })
-
-  await check('asks before a risky click, and respects Deny', async () => {
-    await ask('Buy the first laptop')
-    await panel.getByText('Approval needed').last().waitFor({ timeout: 15000 })
-    await panel.screenshot({ path: join(shots, 'approval.png') })
-    await panel.getByRole('button', { name: 'Deny' }).click()
-    await panel.getByText("I didn't buy anything").waitFor({ timeout: 15000 })
-    await idle()
-    const status = await shop.locator('#status').textContent()
-    if (status) throw new Error(`page shows "${status}" — the click happened`)
-  })
-
-  await check('lists open tabs', async () => {
-    await ask('What tabs do I have open?')
-    await panel.getByText(/You have \*?\*?\d/).or(panel.getByText(/tabs? open/)).first().waitFor({ timeout: 15000 })
-    await idle()
-  })
-
-  await check('sends only the newest page snapshot to the model', async () => {
-    const lastReq = requests[requests.length - 1]
-    const full = lastReq.messages.filter((m) => m.role === 'tool' && m.content.includes('<page_snapshot>')).length
-    if (full > 1) throw new Error(`${full} full snapshots in one request`)
-    if (!lastReq.tools?.some((t) => t.function.name === 'read_page')) throw new Error('tools missing')
-  })
-
-  await check('conversation survives closing and reopening the panel', async () => {
-    await panel.waitForTimeout(500)
+  if (realInput) {
+    await sw.evaluate((url) => chrome.storage.local.set({ settings: { apiKey: 'test-key', baseUrl: url, model: 'openai/gpt-oss-120b', realInput: true } }), `${base}/v1`)
     await panel.reload()
-    await panel.getByText('The cheapest is').waitFor({ timeout: 5000 })
-  })
+    await check('clicks inside a shadow root with a trusted click', async () => {
+      await ask('Claim the deal')
+      await idle()
+      const msg = await shop.evaluate(() => document.querySelector('deal-banner').shadowRoot.getElementById('dealmsg').textContent)
+      assert(msg === 'Deal claimed (trusted)', `deal message is "${msg}"`)
+    })
+    await check('types and presses Enter with real keyboard events', async () => {
+      await ask('Search this shop for a laptop')
+      await panel.getByText('The cheapest is').waitFor({ timeout: 20000 })
+      await idle()
+      assert(shop.url().includes('/results?q=laptop'), `shop is at ${shop.url()}`)
+    })
+  } else {
+    await check('panel shows the empty state and asks for a key', async () => {
+      await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 5000 })
+      await panel.getByText('Spidy needs a Groq API key').waitFor({ timeout: 5000 })
+    })
 
-  await check('Stop button appears while working', async () => {
-    await ask('Search this shop for a laptop')
-    await panel.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 5000 })
-    await idle()
-  })
+    await check('settings page validates the key and lists models', async () => {
+      await options.getByPlaceholder('gsk_…').fill('test-key')
+      await options.getByText('Advanced').click()
+      await options.locator('#base').fill(`${base}/v1`)
+      await options.getByRole('button', { name: 'Save', exact: true }).click()
+      await options.getByText('Key works — 2 chat models available').waitFor({ timeout: 5000 })
+    })
+
+    await check('streams a plain reply', async () => {
+      await panel.getByText('Spidy needs a Groq API key').waitFor({ state: 'detached', timeout: 5000 })
+      await ask('hello')
+      await panel.getByText('I live in your browser').waitFor({ timeout: 10000 })
+      await idle()
+    })
+
+    await check('reads and clicks inside shadow DOM (web components)', async () => {
+      await ask('Claim the deal')
+      await idle()
+      const snap = requests[requests.length - 2].messages.at(-1).content
+      assert(snap.includes('button "Shadow deal"'), 'shadow button missing from snapshot')
+      const msg = await shop.evaluate(() => document.querySelector('deal-banner').shadowRoot.getElementById('dealmsg').textContent)
+      assert(msg.startsWith('Deal claimed'), `deal message is "${msg}"`)
+    })
+
+    await check('reads the page, types a search, and reports results', async () => {
+      await ask('Search this shop for a laptop')
+      await panel.getByText('The cheapest is').waitFor({ timeout: 20000 })
+      await idle()
+      assert(shop.url().includes('/results?q=laptop'), `shop is at ${shop.url()}`)
+      await panel.getByText('₹54,999').waitFor({ timeout: 2000 })
+      await panel.screenshot({ path: join(shots, 'search.png') })
+    })
+
+    await check('asks before a risky click, and respects Deny', async () => {
+      await ask('Buy the first laptop')
+      await panel.getByText('Approval needed').last().waitFor({ timeout: 15000 })
+      await panel.getByText('Click "Buy now" for "Laptop Alpha"').first().waitFor({ timeout: 2000 })
+      await panel.screenshot({ path: join(shots, 'approval.png') })
+      await panel.getByRole('button', { name: 'Deny' }).click()
+      await panel.getByText("I didn't buy anything").waitFor({ timeout: 15000 })
+      await idle()
+      assert(!(await shop.locator('#status').textContent()), 'the click happened')
+    })
+
+    await check('lists open tabs', async () => {
+      await ask('What tabs do I have open?')
+      await panel.getByText(/tabs? open/).last().waitFor({ timeout: 15000 })
+      await idle()
+    })
+
+    await check('voice: records from the mic, transcribes with Whisper, and answers', async () => {
+      const before = await panel.getByText('What tabs do I have open?').count()
+      await panel.getByRole('button', { name: 'Talk to Spidy' }).click()
+      await panel.getByText('Listening…').waitFor({ timeout: 5000 })
+      await panel.screenshot({ path: join(shots, 'voice.png') })
+      await panel.waitForTimeout(1200)
+      await panel.getByRole('button', { name: 'Stop listening' }).click()
+      await panel.waitForFunction((n) => document.body.innerText.split('What tabs do I have open?').length - 1 > n, before, { timeout: 10000 })
+      await idle()
+      await panel.getByTitle('Spoken').last().waitFor({ timeout: 2000 })
+    })
+
+    await check('memory: remembers a fact and uses it in later prompts', async () => {
+      await ask('Please remember my name is Asha')
+      await panel.getByText("I'll remember that").waitFor({ timeout: 10000 })
+      await idle()
+      const { memories } = await sw.evaluate(() => chrome.storage.local.get('memories'))
+      assert(memories?.some((m) => m.text === 'My name is Asha'), 'memory not stored')
+      await ask('hello again')
+      await idle()
+      assert(lastSystemPrompt().includes('- My name is Asha'), 'memory not in system prompt')
+      await options.reload()
+      await options.getByText('My name is Asha').waitFor({ timeout: 5000 })
+    })
+
+    await check('searches browsing history', async () => {
+      await ask('Search my history for the shop')
+      await panel.getByText(/History search done: [1-9]/).waitFor({ timeout: 10000 })
+      await idle()
+    })
+
+    await check('routines: create in settings, run in the background, result appears in the panel', async () => {
+      await options.getByRole('button', { name: '+ New routine' }).click()
+      await options.getByLabel('Routine name').fill('Check shop')
+      await options.getByLabel('Routine prompt').fill('Check the shop is up')
+      await options.getByLabel('Schedule').selectOption('daily')
+      await options.getByRole('button', { name: 'Save routine' }).click()
+      await options.getByText('Every day at 09:00').waitFor({ timeout: 3000 })
+      const alarms = await sw.evaluate(() => chrome.alarms.getAll())
+      assert(alarms.some((a) => a.name.startsWith('routine:') && a.periodInMinutes === 1440), 'daily alarm not scheduled')
+      await options.getByRole('button', { name: 'Run now' }).click()
+      await panel.getByText('⏰ Check shop').waitFor({ timeout: 10000 })
+      await panel.getByText('Routine finished: everything looks good.').waitFor({ timeout: 10000 })
+      await options.getByText(/last run/).waitFor({ timeout: 5000 })
+      await options.screenshot({ path: join(shots, 'options.png'), fullPage: true })
+    })
+
+    await check('routines: unattended runs refuse risky actions instead of asking', async () => {
+      await options.getByRole('button', { name: '+ New routine' }).click()
+      await options.getByLabel('Routine name').fill('Buy test')
+      await options.getByLabel('Routine prompt').fill('buy the first laptop')
+      await options.getByRole('button', { name: 'Save routine' }).click()
+      await options.getByText('⚡ Buy test').waitFor({ timeout: 3000 })
+      await options.getByRole('button', { name: 'Run now' }).last().click()
+      await panel.getByText('I skipped the purchase because it needs your approval.').waitFor({ timeout: 15000 })
+      assert(!(await shop.locator('#status').textContent()), 'the unattended click happened')
+    })
+
+    await check('routines appear in the panel ⚡ menu and run from there', async () => {
+      await idle()
+      await panel.getByRole('button', { name: 'Routines' }).click()
+      await panel.getByRole('menuitem', { name: /Check shop/ }).click()
+      await panel.getByText('⚡ Check shop').waitFor({ timeout: 5000 })
+      await idle()
+    })
+
+    await check('sends only the newest page snapshot to the model', async () => {
+      for (const req of requests) {
+        const full = req.messages.filter((m) => m.role === 'tool' && m.content.includes('<page_snapshot>')).length
+        assert(full <= 1, `${full} full snapshots in one request`)
+      }
+    })
+
+    await check('conversation survives closing and reopening the panel', async () => {
+      await panel.waitForTimeout(500)
+      await panel.reload()
+      await panel.getByText('The cheapest is').waitFor({ timeout: 5000 })
+    })
+
+    await check('Stop button stops a run', async () => {
+      await ask('Search this shop for a laptop')
+      await panel.getByRole('button', { name: 'Stop' }).click({ timeout: 5000 })
+      await idle()
+    })
+
+    await check('empty state for a new chat', async () => {
+      await panel.getByRole('button', { name: 'New chat' }).click()
+      await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 3000 })
+      await panel.screenshot({ path: join(shots, 'home.png') })
+    })
+  }
 } finally {
   await context.close()
   server.close()

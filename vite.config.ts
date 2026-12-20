@@ -14,6 +14,7 @@ export default defineConfig({
       input: {
         sidepanel: 'src/sidepanel/index.html',
         options: 'src/options/index.html',
+        permission: 'src/permission/index.html',
       },
     },
   },

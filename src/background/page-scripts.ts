@@ -22,7 +22,7 @@ export interface PageSnapshot {
 }
 
 export interface ActionRequest {
-  kind: 'click' | 'type' | 'select' | 'scroll' | 'key'
+  kind: 'click' | 'type' | 'select' | 'scroll' | 'key' | 'locate' | 'prepare_type'
   id?: number
   text?: string
   submit?: boolean
@@ -35,6 +35,9 @@ export interface ActionRequest {
 export interface ActionResult {
   ok: boolean
   message: string
+  /** For 'locate' / 'prepare_type': the element's centre in viewport coordinates. */
+  x?: number
+  y?: number
 }
 
 export function snapshotPage(maxElements: number, maxText: number): PageSnapshot {
@@ -50,12 +53,26 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
     return t.length > n ? t.slice(0, n - 1) + '…' : t
   }
 
-  for (const el of Array.from(document.querySelectorAll('[data-spidy-id]'))) el.removeAttribute('data-spidy-id')
+  // Collect matches from the document and from any open shadow roots (web components).
+  const deepQueryAll = (root: Document | ShadowRoot, sel: string): Element[] => {
+    const out: Element[] = Array.from(root.querySelectorAll(sel))
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const sr = (n as Element).shadowRoot
+      if (sr) out.push(...deepQueryAll(sr, sel))
+    }
+    return out
+  }
+
+  for (const el of deepQueryAll(document, '[data-spidy-id]')) el.removeAttribute('data-spidy-id')
 
   const vw = window.innerWidth
   const vh = window.innerHeight
   const candidates: { el: HTMLElement; inView: boolean }[] = []
-  for (const node of Array.from(document.querySelectorAll(SELECTOR))) {
+  const nodes = deepQueryAll(document, SELECTOR)
+  // Keep document order across shadow roots so related items stay together.
+  nodes.sort((a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+  for (const node of nodes) {
     const el = node as HTMLElement
     const r = el.getBoundingClientRect()
     if (r.width < 2 || r.height < 2) continue
@@ -151,7 +168,20 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
     }
   })
 
-  const fullText = (document.body?.innerText ?? '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+  // innerText skips shadow DOM, so add the text of open shadow roots too.
+  const shadowText: string[] = []
+  const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_ELEMENT)
+  for (let n = walker.nextNode(); n && shadowText.length < 50; n = walker.nextNode()) {
+    const sr = (n as Element).shadowRoot
+    if (!sr) continue
+    for (const child of Array.from(sr.children)) {
+      if (child instanceof HTMLElement && !['STYLE', 'SCRIPT', 'LINK'].includes(child.tagName)) {
+        const t = child.innerText?.trim()
+        if (t) shadowText.push(t)
+      }
+    }
+  }
+  const fullText = [document.body?.innerText ?? '', ...shadowText].join('\n').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
   const doc = document.scrollingElement ?? document.documentElement
   const maxScroll = Math.max(doc.scrollHeight - vh, 0)
   const pct = maxScroll ? Math.round((doc.scrollTop / maxScroll) * 100) : 100
@@ -166,8 +196,22 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
 }
 
 export async function performAction(req: ActionRequest): Promise<ActionResult> {
-  const find = (): HTMLElement | null =>
-    req.id == null ? null : (document.querySelector(`[data-spidy-id="${req.id}"]`) as HTMLElement | null)
+  const find = (): HTMLElement | null => {
+    if (req.id == null) return null
+    const sel = `[data-spidy-id="${req.id}"]`
+    const search = (root: Document | ShadowRoot): HTMLElement | null => {
+      const hit = root.querySelector(sel) as HTMLElement | null
+      if (hit) return hit
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const sr = (n as Element).shadowRoot
+        const inner = sr && search(sr)
+        if (inner) return inner
+      }
+      return null
+    }
+    return search(document)
+  }
 
   if (req.kind === 'scroll') {
     const el = find()
@@ -198,6 +242,27 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
   const el = find()
   if (!el) return { ok: false, message: `Element [${req.id}] no longer exists. Call read_page to get fresh element numbers.` }
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior })
+
+  if (req.kind === 'locate') {
+    const r = el.getBoundingClientRect()
+    return { ok: true, message: 'located', x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
+
+  if (req.kind === 'prepare_type') {
+    const input = el as HTMLInputElement
+    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
+    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''}`.toLowerCase()
+    if (input.type === 'password' || /cc-|current-password|new-password|one-time-code/.test(ac) || /card.?number|cvv|cvc|security.?code|passw/.test(hint)) {
+      return { ok: false, message: 'BLOCKED: this is a password or payment field. Spidy never types these. Ask the user to fill it in themselves.' }
+    }
+    el.focus()
+    if (req.clear !== false) {
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select()
+      else if (el.isContentEditable) document.execCommand('selectAll', false)
+    }
+    const r = el.getBoundingClientRect()
+    return { ok: true, message: 'ready', x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
 
   if (req.kind === 'click') {
     if ((el as HTMLButtonElement).disabled) return { ok: false, message: `Element [${req.id}] is disabled.` }

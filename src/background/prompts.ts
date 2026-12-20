@@ -1,7 +1,9 @@
-import type { ToolContext } from './tools'
+import { getMemories } from '../shared/settings'
 import { truncate } from '../shared/util'
+import type { ToolContext } from './tools'
 
-export async function buildSystemPrompt(ctx: ToolContext): Promise<string> {
+export async function buildSystemPrompt(ctx: ToolContext, unattended = false): Promise<string> {
+  const memories = await getMemories()
   const tabs = await chrome.tabs.query({ windowId: ctx.windowId })
   const own = chrome.runtime.getURL('')
   const webTabs = tabs.filter((t) => !t.url?.startsWith(own))
@@ -16,6 +18,10 @@ Current date and time: ${now.toLocaleString(undefined, { dateStyle: 'full', time
 Current tab: ${current ? `[tab ${current.id}] "${truncate(current.title ?? '', 80)}" — ${current.url}` : 'none (no web page open)'}
 Open tabs in this window: ${webTabs.length} (call list_tabs for details)
 
+## What you remember about the user
+${memories.length ? memories.slice(-40).map((m) => `- ${m.text}`).join('\n') : '(nothing yet)'}
+Use these facts when helpful (for example to fill forms or personalise answers). Save new lasting facts with remember only when the user asks or clearly states a preference.
+${unattended ? '\n## Unattended run\nThis is a scheduled routine and the user is not watching. Do the task, skip anything that needs approval, and finish with a short summary they can read later.\n' : ''}
 ## How to work
 - Questions about "this page" (summarise, explain, translate, find something): call read_page first, then answer from it.
 - To act on a page, call read_page to get numbered elements such as [12] button "Search", then use those numbers with click, type_text, select_option or scroll.
@@ -24,6 +30,7 @@ Open tabs in this window: ${webTabs.length} (call list_tabs for details)
 - Do one action at a time and check the result. If something fails twice, try a different approach or ask the user.
 - If the request is ambiguous or needs information only the user has, ask a short question instead of guessing.
 - Answer simple questions and small talk directly, without tools.
+- For the user's own past browsing use search_history; for saved pages use search_bookmarks.${ctx.settings.visionModel ? '\n- If the page text is not enough (images, charts, canvas), use look_at_screen.' : ''}
 
 ## Safety rules
 - Never type passwords, card numbers, CVV codes, bank details or government ID numbers. Ask the user to do that step themselves.

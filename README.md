@@ -49,6 +49,9 @@ Side panel (React)  ──port──▶  Service worker (agent loop)  ──HTTP
 | Page | `read_page`, `click`, `type_text`, `select_option`, `scroll`, `press_key`, `wait` |
 | Navigation | `navigate`, `web_search`, `go_back`, `reload` |
 | Tabs | `list_tabs`, `open_tab`, `switch_tab`, `close_tabs` |
+| Chrome data | `search_history`, `search_bookmarks`, `add_bookmark` |
+| Memory | `remember`, `forget` |
+| Vision (optional) | `look_at_screen` — screenshot answered by an image-capable Groq model |
 
 ### Safety
 
@@ -93,9 +96,20 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
   Spidy waits and retries automatically; picking another model in Settings can also help.
 - Spidy can't control browser-internal pages (`chrome://…`, the Chrome Web Store).
 
-## Roadmap
+## Voice, memory and routines
 
-- [x] Phase 0–3: extension, Groq chat, browser control, page actions, approvals
-- [ ] Phase 4: voice — push-to-talk with Groq Whisper, spoken replies, hotkey
-- [ ] Phase 5: memory and routines (IndexedDB, scheduled tasks)
-- [ ] Phase 6: polish — screenshot/vision fallback, `chrome.debugger` input for stubborn sites, history/bookmark tools
+- **Voice:** tap the mic (or **Ctrl+Shift+U**). Spidy records, stops after a pause, transcribes with Groq Whisper and answers; replies are read aloud when you spoke (configurable). Chrome asks for mic access once, in a small tab.
+- **Memories:** "remember I'm Asha and I prefer Amazon.in". Manage them in Settings. Passwords and card numbers are refused.
+- **Routines:** save prompts under Settings → Routines. Run them from the ⚡ menu, or schedule them (daily / every N minutes). Scheduled runs happen in the background, post a notification when done, and skip anything needing approval.
+- **Real input (optional):** Settings → "Real mouse and keyboard input" uses `chrome.debugger` for sites that ignore synthetic events. Chrome shows a debugging bar while it works.
+- Works inside open shadow DOM (web components).
+
+## Testing
+
+`pnpm test` (unit), `pnpm build && pnpm e2e` (17 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
+The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, approval cards, memory, history and vision.
+
+## Notes
+
+- Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically.
+- Not yet done: wake word ("Hey Spidy"), Chrome Web Store packaging.

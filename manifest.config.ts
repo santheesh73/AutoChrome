@@ -1,3 +1,5 @@
+declare const process: { env: Record<string, string | undefined> }
+
 import { defineManifest } from '@crxjs/vite-plugin'
 import pkg from './package.json' with { type: 'json' }
 
@@ -19,12 +21,22 @@ export default defineManifest({
   side_panel: { default_path: 'src/sidepanel/index.html' },
   options_page: 'src/options/index.html',
   background: { service_worker: 'src/background/index.ts', type: 'module' },
-  permissions: ['sidePanel', 'tabs', 'scripting', 'storage', 'activeTab'],
+  permissions: [
+    'sidePanel', 'tabs', 'scripting', 'storage', 'activeTab', 'history', 'bookmarks', 'alarms', 'notifications',
+    ...(process.env.SPIDY_TEST_DEBUGGER ? ['debugger' as const] : []),
+  ],
+  // Only requested if the user turns on "Real input" in Settings.
+  // (Test builds with SPIDY_TEST_DEBUGGER=1 get it up front, because tests can't click Chrome's prompt.)
+  ...(process.env.SPIDY_TEST_DEBUGGER ? {} : { optional_permissions: ['debugger'] }),
   host_permissions: ['<all_urls>'],
   commands: {
     _execute_action: {
       suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },
       description: 'Open Spidy',
+    },
+    'voice-input': {
+      suggested_key: { default: 'Ctrl+Shift+U', mac: 'Command+Shift+U' },
+      description: 'Talk to Spidy (opens the panel and starts listening)',
     },
   },
 })

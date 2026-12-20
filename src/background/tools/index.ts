@@ -1,10 +1,14 @@
 import { z } from 'zod'
+import type { Settings } from '../../shared/types'
 import type { ToolDef } from '../groq'
+import * as data from './chrome-data'
+import * as memory from './memory'
 import * as page from './page'
 import * as tabs from './tabs'
 import type { Tool } from './types'
+import { lookAtScreen } from './vision'
 
-export const TOOLS: Tool<any>[] = [
+const BASE_TOOLS: Tool<any>[] = [
   page.readPage,
   page.click,
   page.typeText,
@@ -20,13 +24,25 @@ export const TOOLS: Tool<any>[] = [
   tabs.openTab,
   tabs.switchTab,
   tabs.closeTabs,
+  data.searchHistory,
+  data.searchBookmarks,
+  data.addBookmark,
+  memory.remember,
+  memory.forget,
 ]
 
-export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]))
+/** The tools available with these settings (the vision tool needs a vision model). */
+export function toolsFor(settings: Settings): Tool<any>[] {
+  return settings.visionModel ? [...BASE_TOOLS, lookAtScreen] : BASE_TOOLS
+}
 
-export const TOOL_DEFS: ToolDef[] = TOOLS.map((t) => {
-  const { $schema: _ignored, ...parameters } = z.toJSONSchema(t.schema) as Record<string, unknown>
-  return { type: 'function', function: { name: t.name, description: t.description, parameters } }
-})
+export const ALL_TOOLS: Tool<any>[] = [...BASE_TOOLS, lookAtScreen]
+
+export function toToolDefs(tools: Tool<any>[]): ToolDef[] {
+  return tools.map((t) => {
+    const { $schema: _ignored, ...parameters } = z.toJSONSchema(t.schema) as Record<string, unknown>
+    return { type: 'function', function: { name: t.name, description: t.description, parameters } }
+  })
+}
 
 export type { Tool, ToolContext } from './types'

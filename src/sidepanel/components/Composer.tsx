@@ -1,11 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { getSettings } from '../../shared/settings'
 import { send } from '../connection'
 import { useStore } from '../store'
+import { MicPermissionError, Recorder, startRecording, stopSpeaking, transcribe } from '../voice'
 
-export function Composer({ onSubmit }: { onSubmit: (text: string) => void }) {
+export interface ComposerHandle {
+  startVoice: () => void
+}
+
+type Mic = { state: 'off' } | { state: 'recording'; level: number } | { state: 'transcribing' }
+
+export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, viaVoice?: boolean) => void }>(function Composer({ onSubmit }, handle) {
   const busy = useStore((s) => s.busy)
+  const windowId = useStore((s) => s.windowId)
   const [text, setText] = useState('')
+  const [mic, setMic] = useState<Mic>({ state: 'off' })
+  const [notice, setNotice] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
+  const recorder = useRef<Recorder | null>(null)
 
   useEffect(() => {
     const el = ref.current
@@ -15,17 +27,91 @@ export function Composer({ onSubmit }: { onSubmit: (text: string) => void }) {
   }, [text])
 
   useEffect(() => ref.current?.focus(), [])
+  useEffect(() => () => recorder.current?.cancel(), [])
 
   const submit = () => {
     const t = text.trim()
     if (!t || busy) return
+    stopSpeaking()
     onSubmit(t)
     setText('')
   }
 
+  const finishVoice = async () => {
+    const rec = recorder.current
+    if (!rec) return
+    recorder.current = null
+    setMic({ state: 'transcribing' })
+    try {
+      const blob = await rec.stop()
+      const said = await transcribe(blob, await getSettings())
+      if (!said) setNotice("Didn't catch that — try again.")
+      else onSubmit(said, true)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e))
+    } finally {
+      setMic({ state: 'off' })
+    }
+  }
+
+  const startVoice = async () => {
+    if (busy || recorder.current) return
+    setNotice('')
+    stopSpeaking()
+    const settings = await getSettings()
+    if (!settings.apiKey) return setNotice('Add your Groq API key in Settings first.')
+    const rec = new Recorder()
+    recorder.current = rec
+    setMic({ state: 'recording', level: 0 })
+    try {
+      await startRecording(rec, {
+        onLevel: (level) => setMic((m) => (m.state === 'recording' ? { state: 'recording', level } : m)),
+        onAutoStop: () => void finishVoice(),
+      })
+    } catch (e) {
+      recorder.current = null
+      setMic({ state: 'off' })
+      setNotice(e instanceof MicPermissionError ? e.message : `Microphone error: ${e instanceof Error ? e.message : e}`)
+    }
+  }
+
+  useImperativeHandle(handle, () => ({ startVoice: () => void startVoice() }))
+
+  const toggleMic = () => (mic.state === 'recording' ? void finishVoice() : mic.state === 'off' ? void startVoice() : undefined)
+
   return (
     <div className="border-t border-ink-800 bg-ink-900/60 p-3">
-      <div className="flex items-end gap-2 rounded-2xl border border-ink-700 bg-ink-850 p-1.5 pl-3.5 transition-colors focus-within:border-ink-500">
+      {mic.state !== 'off' && (
+        <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-spidy-500/30 bg-spidy-900/30 px-3 py-2 text-[12.5px]" role="status">
+          {mic.state === 'recording' ? (
+            <>
+              <span className="relative flex size-2.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-spidy-400 opacity-60" />
+                <span className="relative inline-flex size-2.5 rounded-full bg-spidy-500" />
+              </span>
+              <span className="text-ink-100">Listening… pause or tap the mic to send</span>
+              <span className="ml-auto h-1.5 w-16 overflow-hidden rounded-full bg-ink-700">
+                <span className="block h-full rounded-full bg-spidy-400 transition-[width] duration-75" style={{ width: `${Math.round(mic.level * 100)}%` }} />
+              </span>
+              <button onClick={() => { recorder.current?.cancel(); recorder.current = null; setMic({ state: 'off' }) }} className="text-ink-400 hover:text-white">
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="size-3 animate-spin rounded-full border-2 border-ink-600 border-t-spidy-400" />
+              <span className="text-ink-200">Transcribing…</span>
+            </>
+          )}
+        </div>
+      )}
+      {notice && (
+        <div className="mb-2 flex items-start gap-2 rounded-xl border border-ink-700 bg-ink-850 px-3 py-2 text-[12.5px] text-ink-200">
+          <span className="flex-1">{notice}</span>
+          <button onClick={() => setNotice('')} className="text-ink-500 hover:text-white" aria-label="Dismiss">✕</button>
+        </div>
+      )}
+      <div className="flex items-end gap-1.5 rounded-2xl border border-ink-700 bg-ink-850 p-1.5 pl-3.5 transition-colors focus-within:border-ink-500">
         <textarea
           ref={ref}
           rows={1}
@@ -41,9 +127,26 @@ export function Composer({ onSubmit }: { onSubmit: (text: string) => void }) {
           aria-label="Message Spidy"
           className="max-h-40 flex-1 resize-none bg-transparent py-1.5 text-[14px] text-ink-100 outline-none placeholder:text-ink-500"
         />
+        {!busy && (
+          <button
+            onClick={toggleMic}
+            disabled={mic.state === 'transcribing'}
+            title={mic.state === 'recording' ? 'Stop and send' : 'Talk to Spidy (Ctrl+Shift+U)'}
+            aria-label={mic.state === 'recording' ? 'Stop listening' : 'Talk to Spidy'}
+            aria-pressed={mic.state === 'recording'}
+            className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors ${
+              mic.state === 'recording' ? 'bg-spidy-500 text-white hover:bg-spidy-600' : 'text-ink-400 hover:bg-ink-700 hover:text-white'
+            }`}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </button>
+        )}
         {busy ? (
           <button
-            onClick={() => send({ type: 'stop' })}
+            onClick={() => windowId != null && send({ type: 'stop', windowId })}
             title="Stop"
             aria-label="Stop"
             className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-700 text-white transition-colors hover:bg-ink-600"
@@ -64,7 +167,7 @@ export function Composer({ onSubmit }: { onSubmit: (text: string) => void }) {
           </button>
         )}
       </div>
-      <p className="mt-1.5 px-1 text-[11px] text-ink-500">Enter to send · Shift+Enter for a new line</p>
+      <p className="mt-1.5 px-1 text-[11px] text-ink-500">Enter to send · Shift+Enter new line · Ctrl+Shift+U to talk</p>
     </div>
   )
-}
+})

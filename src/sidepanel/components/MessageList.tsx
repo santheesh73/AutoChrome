@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import Markdown from 'react-markdown'
 import { Logo } from '../../shared/Logo'
 import { send } from '../connection'
+import type { Routine } from '../../shared/types'
 import { useStore, type Part, type Turn } from '../store'
 import { StepRow } from './StepRow'
 
@@ -12,7 +13,7 @@ const SUGGESTIONS = [
   'Find the contact email on this website',
 ]
 
-export function MessageList({ onSuggestion }: { onSuggestion: (text: string) => void }) {
+export function MessageList({ onSuggestion, routines, onRunRoutine }: { onSuggestion: (text: string) => void; routines: Routine[]; onRunRoutine: (r: Routine) => void }) {
   const turns = useStore((s) => s.turns)
   const busy = useStore((s) => s.busy)
   const ref = useRef<HTMLDivElement>(null)
@@ -42,6 +43,20 @@ export function MessageList({ onSuggestion }: { onSuggestion: (text: string) => 
             </button>
           ))}
         </div>
+        {routines.length > 0 && (
+          <div className="mt-5 flex w-full max-w-80 flex-wrap justify-center gap-1.5">
+            {routines.slice(0, 6).map((r) => (
+              <button
+                key={r.id}
+                onClick={() => onRunRoutine(r)}
+                title={r.prompt}
+                className="rounded-full border border-spidy-500/30 bg-spidy-900/30 px-3 py-1 text-[12px] text-spidy-400 hover:bg-spidy-900/60"
+              >
+                ⚡ {r.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
@@ -57,15 +72,18 @@ export function MessageList({ onSuggestion }: { onSuggestion: (text: string) => 
       className="flex-1 space-y-4 overflow-y-auto px-3.5 py-4"
       aria-live="polite"
     >
-      {turns.map((t) => (t.role === 'user' ? <UserBubble key={t.id} text={t.text ?? ''} /> : <AssistantTurn key={t.id} turn={t} thinking={busy && t === last} />))}
+      {turns.map((t) => (t.role === 'user' ? <UserBubble key={t.id} text={t.text ?? ''} viaVoice={t.viaVoice} /> : <AssistantTurn key={t.id} turn={t} thinking={busy && t === last} />))}
     </div>
   )
 }
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({ text, viaVoice }: { text: string; viaVoice?: boolean }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-spidy-600 px-3.5 py-2 text-[14px] text-white">{text}</div>
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-spidy-600 px-3.5 py-2 text-[14px] text-white">
+        {viaVoice && <span className="mr-1.5 opacity-75" title="Spoken">🎙</span>}
+        {text}
+      </div>
     </div>
   )
 }

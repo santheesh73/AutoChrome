@@ -1,17 +1,51 @@
+export type VoiceReplies = 'voice' | 'always' | 'off'
+
 export interface Settings {
   apiKey: string
   model: string
   baseUrl: string
   maxSteps: number
   confirmRisky: boolean
+  /** Groq speech-to-text model for the mic button. */
+  sttModel: string
+  /** When Spidy reads its replies aloud. */
+  voiceReplies: VoiceReplies
+  /** Optional image-capable model for the look_at_screen tool ('' turns the tool off). */
+  visionModel: string
+  /** Use Chrome's debugger API for real mouse/keyboard input (shows a debugging banner). */
+  realInput: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
-  model: 'llama-3.3-70b-versatile',
+  model: 'openai/gpt-oss-120b',
   baseUrl: 'https://api.groq.com/openai/v1',
   maxSteps: 25,
   confirmRisky: true,
+  sttModel: 'whisper-large-v3-turbo',
+  voiceReplies: 'voice',
+  visionModel: '',
+  realInput: false,
+}
+
+export interface Memory {
+  id: string
+  text: string
+  createdAt: number
+}
+
+export type RoutineSchedule =
+  | { kind: 'manual' }
+  | { kind: 'daily'; time: string; weekdaysOnly?: boolean }
+  | { kind: 'interval'; minutes: number }
+
+export interface Routine {
+  id: string
+  name: string
+  prompt: string
+  schedule: RoutineSchedule
+  enabled: boolean
+  lastRun?: number
 }
 
 export type StepStatus = 'running' | 'ok' | 'error' | 'denied'
@@ -26,14 +60,14 @@ export interface Step {
 
 /** Messages from the side panel to the background agent. */
 export type PanelToBg =
-  | { type: 'send'; text: string; windowId: number }
-  | { type: 'stop' }
+  | { type: 'send'; text: string; windowId: number; viaVoice?: boolean; routine?: string }
+  | { type: 'stop'; windowId: number }
   | { type: 'confirm'; id: string; allow: boolean }
   | { type: 'reset'; windowId: number }
 
 /** Messages from the background agent to the side panel. */
 export type BgToPanel =
-  | { type: 'turn_start' }
+  | { type: 'turn_start'; viaVoice?: boolean; routine?: string }
   | { type: 'delta'; text: string }
   | { type: 'step'; step: Step }
   | { type: 'confirm_request'; id: string; title: string; detail: string }
@@ -42,3 +76,11 @@ export type BgToPanel =
   | { type: 'turn_end' }
 
 export const PORT_NAME = 'spidy'
+
+/** Broadcast by the background while a routine runs, so an open panel can follow along. */
+export interface TranscriptBroadcast {
+  type: 'transcript'
+  windowId: number
+  turns: import('./transcript').Turn[]
+  busy: boolean
+}

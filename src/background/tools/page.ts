@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { formatSnapshot, runAction, takeSnapshot, waitForLoad } from '../browser'
-import type { ActionRequest } from '../page-scripts'
+import { hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
+import type { ActionRequest, ActionResult } from '../page-scripts'
 import { riskyLabel } from './safety'
 import { snapshotText } from './tabs'
 import { defineTool, needTab, type ToolContext } from './types'
@@ -18,7 +19,7 @@ const named = (ctx: ToolContext, id: number) => {
 async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   const tabId = needTab(ctx)
   const before = new Set((await chrome.tabs.query({ windowId: ctx.windowId })).map((t) => t.id))
-  const result = await runAction(tabId, req)
+  const result = ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req) : await runAction(tabId, req)
   if (!result.ok) return `Failed: ${result.message}`
 
   await sleep(400, ctx.signal)
@@ -31,6 +32,28 @@ async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   }
   await waitForLoad(needTab(ctx), ctx.signal)
   return `${result.message}${note}\n\nUpdated page:\n${await snapshotText(ctx)}`
+}
+
+/** Same actions, but with trusted mouse/keyboard events from the Chrome debugger. */
+async function realAction(tabId: number, req: ActionRequest): Promise<ActionResult> {
+  if (req.kind === 'click') {
+    const at = await runAction(tabId, { kind: 'locate', id: req.id })
+    if (!at.ok || at.x == null || at.y == null) return at
+    await realClick(tabId, at.x, at.y)
+    return { ok: true, message: `Clicked [${req.id}].` }
+  }
+  if (req.kind === 'type') {
+    const at = await runAction(tabId, { kind: 'prepare_type', id: req.id, clear: req.clear })
+    if (!at.ok) return at
+    await realInsertText(tabId, req.text ?? '')
+    if (req.submit) await realKey(tabId, 'Enter')
+    return { ok: true, message: `Typed "${req.text}" into [${req.id}]${req.submit ? ' and pressed Enter' : ''}.` }
+  }
+  if (req.kind === 'key' && req.key) {
+    await realKey(tabId, req.key)
+    return { ok: true, message: `Pressed ${req.key}.` }
+  }
+  return runAction(tabId, req)
 }
 
 export const readPage = defineTool({

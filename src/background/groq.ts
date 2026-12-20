@@ -132,7 +132,7 @@ function retryAfterSeconds(header: string | null): number | null {
   return Number.isFinite(n) ? Math.min(Math.max(Math.ceil(n), 1), 60) : null
 }
 
-/** Lists chat-capable models available to this API key. */
+/** Lists the models available to this API key. */
 export async function listModels(settings: Pick<Settings, 'apiKey' | 'baseUrl'>): Promise<string[]> {
   const res = await fetch(`${settings.baseUrl.replace(/\/$/, '')}/models`, {
     headers: { Authorization: `Bearer ${settings.apiKey}` },
@@ -143,10 +143,13 @@ export async function listModels(settings: Pick<Settings, 'apiKey' | 'baseUrl'>)
   }
   const body = (await res.json()) as { data: { id: string; active?: boolean }[] }
   return body.data
-    .filter((m) => m.active !== false && !/whisper|tts|guard|orpheus|playai|distil/i.test(m.id))
+    .filter((m) => m.active !== false)
     .map((m) => m.id)
     .sort()
 }
+
+export const isSpeechModel = (id: string) => /whisper/i.test(id)
+export const isChatModel = (id: string) => !/whisper|tts|guard|orpheus|playai|distil/i.test(id)
 
 /** Turns API errors into a sentence a person can act on. */
 export function friendlyError(e: unknown, model: string): { message: string; action?: 'open_settings' } {

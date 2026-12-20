@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Settings } from './types'
+import { DEFAULT_SETTINGS, type Memory, type Routine, type Settings } from './types'
 
 export async function getSettings(): Promise<Settings> {
   const stored = (await chrome.storage.local.get('settings')) as { settings?: Partial<Settings> }
@@ -14,6 +14,36 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === 'local' && changes.settings) cb({ ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) })
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}
+
+// ---- Memories (facts Spidy keeps about the user) ----
+
+export async function getMemories(): Promise<Memory[]> {
+  const s = (await chrome.storage.local.get('memories')) as { memories?: Memory[] }
+  return s.memories ?? []
+}
+
+export async function setMemories(memories: Memory[]): Promise<void> {
+  await chrome.storage.local.set({ memories })
+}
+
+// ---- Routines (saved prompts, optionally scheduled) ----
+
+export async function getRoutines(): Promise<Routine[]> {
+  const s = (await chrome.storage.local.get('routines')) as { routines?: Routine[] }
+  return s.routines ?? []
+}
+
+export async function setRoutines(routines: Routine[]): Promise<void> {
+  await chrome.storage.local.set({ routines })
+}
+
+export function onStorageKey<T>(key: string, cb: (value: T | undefined) => void): () => void {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === 'local' && key in changes) cb(changes[key].newValue as T | undefined)
   }
   chrome.storage.onChanged.addListener(listener)
   return () => chrome.storage.onChanged.removeListener(listener)

@@ -7,7 +7,19 @@ const shop = `<!doctype html><meta charset="utf-8"><title>Spidy Test Shop</title
   <input name="q" aria-label="Search products" placeholder="Search products">
   <button type="submit">Search</button>
 </form>
-<a href="/about">About us</a>`
+<a href="/about">About us</a>
+<deal-banner></deal-banner>
+<script>
+  customElements.define('deal-banner', class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: 'open' })
+      root.innerHTML = '<button id="deal">Shadow deal</button><p id="dealmsg"></p>'
+      root.getElementById('deal').addEventListener('click', (e) => {
+        root.getElementById('dealmsg').textContent = e.isTrusted ? 'Deal claimed (trusted)' : 'Deal claimed'
+      })
+    }
+  })
+</script>`
 
 const results = (q) => `<!doctype html><meta charset="utf-8"><title>Results for ${q}</title>
 <h1>Results for "${q}"</h1>
@@ -37,6 +49,25 @@ function plan(messages) {
   const n = tools.length
   if (process.env.SPIDY_DEBUG && tools.length) console.log(tools[tools.length - 1].content)
   const last = tools[n - 1]?.content ?? ''
+  if (user.startsWith('[routine')) {
+    if (!user.includes('buy')) return { text: 'Routine finished: everything looks good.' }
+    if (n === 0) return { tool: 'read_page', args: {} }
+    if (n === 1) return { tool: 'click', args: { element_id: findId(last, /button "Buy now"/) } }
+    return { text: last.includes('REFUSED') ? 'I skipped the purchase because it needs your approval.' : 'Bought it.' }
+  }
+  if (user.includes('remember')) {
+    if (n === 0) return { tool: 'remember', args: { fact: 'My name is Asha' } }
+    return { text: "Got it — I'll remember that." }
+  }
+  if (user.includes('history')) {
+    if (n === 0) return { tool: 'search_history', args: { query: 'shop' } }
+    return { text: `History search done: ${last.split('\n').filter((l) => l.startsWith('- ')).length} result(s).` }
+  }
+  if (user.includes('deal')) {
+    if (n === 0) return { tool: 'read_page', args: {} }
+    if (n === 1) return { tool: 'click', args: { element_id: findId(last, /button "Shadow deal"/) } }
+    return { text: last.includes('Deal claimed') ? 'Claimed the deal.' : 'Could not claim the deal.' }
+  }
   if (user.includes('laptop') && user.includes('search')) {
     if (n === 0) return { tool: 'read_page', args: {} }
     if (n === 1) return { tool: 'type_text', args: { element_id: findId(last, /textbox "Search products"/), text: 'laptop', submit: true } }
@@ -78,7 +109,12 @@ export function startServer() {
     if (url.pathname === '/results') return res.end(results(url.searchParams.get('q') ?? ''))
     if (url.pathname === '/v1/models') {
       res.setHeader('content-type', 'application/json')
-      return res.end(JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'mock-small' }, { id: 'whisper-large-v3' }] }))
+      return res.end(JSON.stringify({ data: [{ id: 'openai/gpt-oss-120b' }, { id: 'mock-small' }, { id: 'whisper-large-v3' }] }))
+    }
+    if (url.pathname === '/v1/audio/transcriptions') {
+      for await (const _ of req) { /* drain the upload */ }
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ text: 'What tabs do I have open?' }))
     }
     if (url.pathname === '/v1/chat/completions') {
       let body = ''

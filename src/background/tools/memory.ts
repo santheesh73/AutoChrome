@@ -1,0 +1,36 @@
+import { z } from 'zod'
+import { getMemories, setMemories } from '../../shared/settings'
+import { truncate, uid } from '../../shared/util'
+import { defineTool } from './types'
+
+export const MAX_MEMORIES = 100
+
+export const remember = defineTool({
+  name: 'remember',
+  description:
+    'Save a lasting fact or preference the user wants you to remember across conversations (e.g. "My name is Asha", "I prefer Amazon.in"). Only when the user asks you to remember something or clearly states a lasting preference. Never store passwords, card numbers or other secrets.',
+  schema: z.object({ fact: z.string().min(2).max(300) }),
+  label: (a) => `Remember: ${truncate(a.fact, 50)}`,
+  run: async ({ fact }) => {
+    if (/\b(password|passcode|cvv|cvc|pin|otp)\b|\b\d{12,19}\b/i.test(fact)) return 'Refused: that looks like a secret. Spidy does not store passwords, PINs or card numbers.'
+    const memories = await getMemories()
+    if (memories.some((m) => m.text.toLowerCase() === fact.toLowerCase())) return 'Already remembered.'
+    await setMemories([...memories, { id: uid(), text: fact, createdAt: Date.now() }].slice(-MAX_MEMORIES))
+    return `Remembered: "${fact}"`
+  },
+})
+
+export const forget = defineTool({
+  name: 'forget',
+  description: 'Delete remembered facts that match the given text (use when the user asks you to forget something).',
+  schema: z.object({ about: z.string().min(2) }),
+  label: (a) => `Forget: ${truncate(a.about, 50)}`,
+  run: async ({ about }) => {
+    const memories = await getMemories()
+    const words = about.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+    const keep = memories.filter((m) => !words.length || !words.every((w) => m.text.toLowerCase().includes(w)))
+    const removed = memories.length - keep.length
+    await setMemories(keep)
+    return removed ? `Forgot ${removed} fact(s).` : 'Nothing matching was remembered.'
+  },
+})

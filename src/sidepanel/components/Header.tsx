@@ -1,6 +1,25 @@
+import { useEffect, useRef, useState } from 'react'
 import { Logo } from '../../shared/Logo'
+import type { Routine } from '../../shared/types'
 
-export function Header({ model, onNewChat }: { model?: string; onNewChat: () => void }) {
+interface Props {
+  model?: string
+  onNewChat: () => void
+  routines: Routine[]
+  onRunRoutine: (r: Routine) => void
+  busy: boolean
+}
+
+export function Header({ model, onNewChat, routines, onRunRoutine, busy }: Props) {
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => !menu.current?.contains(e.target as Node) && setOpen(false)
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+
   return (
     <header className="flex items-center gap-2.5 border-b border-ink-800 bg-ink-900/80 px-3.5 py-2.5 backdrop-blur">
       <div className="grid size-8 place-items-center rounded-lg bg-spidy-500/12 text-spidy-500">
@@ -9,6 +28,41 @@ export function Header({ model, onNewChat }: { model?: string; onNewChat: () => 
       <div className="min-w-0 flex-1 leading-tight">
         <div className="text-[15px] font-semibold tracking-tight text-white">Spidy</div>
         <div className="truncate text-[11px] text-ink-400">{model ? `Groq · ${model}` : 'Groq'}</div>
+      </div>
+      <div className="relative" ref={menu}>
+        <IconButton label="Routines" onClick={() => setOpen(!open)}>
+          <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+        </IconButton>
+        {open && (
+          <div className="absolute right-0 top-10 z-20 w-64 overflow-hidden rounded-xl border border-ink-700 bg-ink-850 shadow-2xl shadow-black/50" role="menu">
+            <div className="px-3 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-ink-500">Run a routine</div>
+            {routines.length === 0 && <p className="px-3 pb-2 text-[12.5px] text-ink-400">No routines yet. Save prompts you use often and Spidy can even run them on a schedule.</p>}
+            {routines.map((r) => (
+              <button
+                key={r.id}
+                role="menuitem"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false)
+                  onRunRoutine(r)
+                }}
+                className="block w-full px-3 py-2 text-left hover:bg-ink-800 disabled:opacity-40"
+              >
+                <span className="block text-[13px] text-white">⚡ {r.name}</span>
+                <span className="block truncate text-[11.5px] text-ink-400">{r.prompt}</span>
+              </button>
+            ))}
+            <button
+              onClick={() => {
+                setOpen(false)
+                void chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html#routines') })
+              }}
+              className="block w-full border-t border-ink-700 px-3 py-2 text-left text-[12.5px] text-spidy-400 hover:bg-ink-800"
+            >
+              Manage routines…
+            </button>
+          </div>
+        )}
       </div>
       <IconButton label="New chat" onClick={onNewChat}>
         <path d="M12 5v14M5 12h14" />
