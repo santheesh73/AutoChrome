@@ -1,0 +1,84 @@
+import { sleep } from '../shared/util'
+import { performAction, snapshotPage, type ActionRequest, type ActionResult, type PageSnapshot } from './page-scripts'
+
+export const SNAPSHOT_OPEN = '<page_snapshot>'
+export const SNAPSHOT_CLOSE = '</page_snapshot>'
+
+const SNAPSHOT_ELEMENTS = 120
+const SNAPSHOT_TEXT = 2500
+const FULL_TEXT = 12000
+
+function isOwnPage(url = ''): boolean {
+  return url.startsWith(chrome.runtime.getURL(''))
+}
+
+/** The tab Spidy should act on: the active tab of the window, or the most recently used web tab. */
+export async function getTargetTab(windowId: number): Promise<chrome.tabs.Tab | null> {
+  const tabs = await chrome.tabs.query({ windowId })
+  const usable = tabs.filter((t) => t.id != null && !isOwnPage(t.url))
+  const active = usable.find((t) => t.active)
+  if (active) return active
+  return usable.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0] ?? null
+}
+
+export async function waitForLoad(tabId: number, signal: AbortSignal, timeoutMs = 10_000): Promise<void> {
+  const start = Date.now()
+  await sleep(250, signal)
+  while (Date.now() - start < timeoutMs) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null)
+    if (!tab || tab.status === 'complete') break
+    await sleep(200, signal)
+  }
+  await sleep(350, signal)
+}
+
+export class PageAccessError extends Error {}
+
+async function exec<A extends unknown[], R>(tabId: number, func: (...args: A) => R, args: A): Promise<Awaited<R>> {
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args } as any)
+    return (res as { result: Awaited<R> }).result
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (/cannot access|cannot be scripted|chrome:\/\/|extensions gallery|Missing host permission/i.test(msg))
+      throw new PageAccessError("Spidy can't read or control this page (browser-internal or protected page). Navigate to a normal website first.")
+    if (/No tab with id/i.test(msg)) throw new PageAccessError('That tab was closed.')
+    throw e
+  }
+}
+
+export async function takeSnapshot(tabId: number, fullText = false): Promise<PageSnapshot> {
+  return exec(tabId, snapshotPage, [SNAPSHOT_ELEMENTS, fullText ? FULL_TEXT : SNAPSHOT_TEXT])
+}
+
+export async function runAction(tabId: number, req: ActionRequest): Promise<ActionResult> {
+  return exec(tabId, performAction, [req])
+}
+
+export function formatSnapshot(s: PageSnapshot): string {
+  const lines = [
+    SNAPSHOT_OPEN,
+    `Title: ${s.title || '(untitled)'}`,
+    `URL: ${s.url}`,
+    `Scroll: ${s.scroll}`,
+    '',
+    'Interactive elements (* = visible on screen now):',
+  ]
+  for (const e of s.elements) lines.push(`${e.inView ? '*' : ' '}[${e.id}] ${e.role} "${e.label}"${e.extra ? ' ' + e.extra : ''}`)
+  if (!s.elements.length) lines.push('(none found)')
+  if (s.hiddenCount > 0) lines.push(`…and ${s.hiddenCount} more off-screen elements (scroll to reach them).`)
+  lines.push('', 'Page text:', s.text || '(no text)', SNAPSHOT_CLOSE)
+  return lines.join('\n')
+}
+
+/** Turns "github.com" into a URL and anything that isn't a URL into a web search. */
+export function normalizeUrl(input: string): string {
+  const s = input.trim()
+  if (/^(https?|file|chrome|about):/i.test(s)) return s
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(s) || /^localhost(:\d+)?(\/\S*)?$/.test(s)) return `https://${s}`
+  return searchUrl(s)
+}
+
+export function searchUrl(query: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`
+}

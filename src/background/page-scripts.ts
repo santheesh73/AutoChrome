@@ -1,0 +1,264 @@
+/**
+ * Functions injected into web pages with chrome.scripting.executeScript.
+ * Chrome serializes each function on its own, so they must be fully self-contained:
+ * no imports, no outside helpers, no closures over module variables.
+ */
+
+export interface PageElement {
+  id: number
+  role: string
+  label: string
+  extra: string
+  inView: boolean
+}
+
+export interface PageSnapshot {
+  url: string
+  title: string
+  elements: PageElement[]
+  hiddenCount: number
+  text: string
+  scroll: string
+}
+
+export interface ActionRequest {
+  kind: 'click' | 'type' | 'select' | 'scroll' | 'key'
+  id?: number
+  text?: string
+  submit?: boolean
+  clear?: boolean
+  value?: string
+  direction?: 'up' | 'down' | 'top' | 'bottom'
+  key?: string
+}
+
+export interface ActionResult {
+  ok: boolean
+  message: string
+}
+
+export function snapshotPage(maxElements: number, maxText: number): PageSnapshot {
+  const SELECTOR = [
+    'a[href]', 'button', 'input:not([type=hidden])', 'textarea', 'select', 'summary',
+    '[role=button]', '[role=link]', '[role=checkbox]', '[role=radio]', '[role=tab]', '[role=menuitem]',
+    '[role=option]', '[role=combobox]', '[role=textbox]', '[role=searchbox]', '[role=switch]',
+    '[contenteditable=""]', '[contenteditable=true]', '[onclick]',
+  ].join(',')
+
+  const clean = (s: string | null | undefined, n: number) => {
+    const t = (s ?? '').replace(/\s+/g, ' ').trim()
+    return t.length > n ? t.slice(0, n - 1) + '…' : t
+  }
+
+  for (const el of Array.from(document.querySelectorAll('[data-spidy-id]'))) el.removeAttribute('data-spidy-id')
+
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const candidates: { el: HTMLElement; inView: boolean }[] = []
+  for (const node of Array.from(document.querySelectorAll(SELECTOR))) {
+    const el = node as HTMLElement
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2) continue
+    const cs = getComputedStyle(el)
+    if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue
+    // Skip elements nested inside another clickable that is already listed (e.g. <span> inside <a>)
+    const parentHit = candidates.length && candidates[candidates.length - 1].el.contains(el)
+    if (parentHit && !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) continue
+    const inView = r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw
+    candidates.push({ el, inView })
+  }
+
+  const visibleFirst = [...candidates.filter((c) => c.inView), ...candidates.filter((c) => !c.inView)]
+  const chosen = new Set(visibleFirst.slice(0, maxElements).map((c) => c.el))
+  const ordered = candidates.filter((c) => chosen.has(c.el))
+
+  const roleOf = (el: HTMLElement): string => {
+    const explicit = el.getAttribute('role')
+    if (explicit) return explicit
+    if (el.isContentEditable) return 'textbox'
+    switch (el.tagName) {
+      case 'A': return 'link'
+      case 'BUTTON': case 'SUMMARY': return 'button'
+      case 'TEXTAREA': return 'textbox'
+      case 'SELECT': return 'select'
+      case 'INPUT': {
+        const t = (el as HTMLInputElement).type
+        if (t === 'checkbox' || t === 'radio') return t
+        if (t === 'submit' || t === 'button' || t === 'reset' || t === 'image') return 'button'
+        if (t === 'password') return 'password-field'
+        return t === 'text' ? 'textbox' : `textbox(${t})`
+      }
+      default: return 'clickable'
+    }
+  }
+
+  const labelOf = (el: HTMLElement): string => {
+    const aria = el.getAttribute('aria-label')
+    if (aria) return aria
+    const by = el.getAttribute('aria-labelledby')
+    if (by) {
+      const t = by.split(/\s+/).map((id) => document.getElementById(id)?.innerText ?? '').join(' ')
+      if (t.trim()) return t
+    }
+    const field = el as HTMLInputElement
+    if (field.labels && field.labels.length) return field.labels[0].innerText
+    const text = el.innerText
+    if (text && text.trim()) return text
+    return (
+      field.placeholder || el.title || el.querySelector('img')?.alt || (el as HTMLImageElement).alt ||
+      field.name || (field.type === 'submit' ? field.value : '') || ''
+    )
+  }
+
+  const elements: PageElement[] = ordered.map(({ el, inView }, i) => {
+    const id = i + 1
+    el.setAttribute('data-spidy-id', String(id))
+    const role = roleOf(el)
+    const extras: string[] = []
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) extras.push(el.checked ? 'checked' : 'unchecked')
+      else if (el.type === 'password') extras.push(el.value ? 'value=(hidden)' : 'empty')
+      else if (role.startsWith('textbox')) extras.push(`value="${clean(el.value, 40)}"`)
+    }
+    if (el instanceof HTMLSelectElement) {
+      const opts = Array.from(el.options).slice(0, 12).map((o) => clean(o.text, 25))
+      extras.push(`selected="${clean(el.selectedOptions[0]?.text, 25)}" options=[${opts.join(' | ')}]`)
+    }
+    if (el instanceof HTMLAnchorElement && el.href) {
+      try {
+        const u = new URL(el.href)
+        extras.push('→ ' + clean(u.origin === location.origin ? u.pathname + u.search : u.host + u.pathname, 60))
+      } catch { /* ignore */ }
+    }
+    if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') extras.push('disabled')
+    const expanded = el.getAttribute('aria-expanded')
+    if (expanded) extras.push(expanded === 'true' ? 'expanded' : 'collapsed')
+    return { id, role, label: clean(labelOf(el), 80), extra: extras.join(' '), inView }
+  })
+
+  // When several elements share a label (e.g. many "Add to cart" buttons), say what each one belongs to.
+  const counts = new Map<string, number>()
+  for (const e of elements) counts.set(e.label, (counts.get(e.label) ?? 0) + 1)
+  elements.forEach((e, i) => {
+    if (!e.label || (counts.get(e.label) ?? 0) < 2) return
+    let node: HTMLElement | null = ordered[i].el.parentElement
+    for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+      const line = (node.innerText ?? '').split('\n').map((l) => l.trim()).find((l) => l && l !== e.label)
+      if (line) {
+        e.extra = `${e.extra ? e.extra + ' ' : ''}(for "${clean(line, 50)}")`
+        break
+      }
+    }
+  })
+
+  const fullText = (document.body?.innerText ?? '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+  const doc = document.scrollingElement ?? document.documentElement
+  const maxScroll = Math.max(doc.scrollHeight - vh, 0)
+  const pct = maxScroll ? Math.round((doc.scrollTop / maxScroll) * 100) : 100
+  return {
+    url: location.href,
+    title: document.title,
+    elements,
+    hiddenCount: candidates.length - ordered.length,
+    text: fullText.length > maxText ? fullText.slice(0, maxText) + '\n…(text truncated)' : fullText,
+    scroll: maxScroll ? `${pct}% down (page is ${Math.round(doc.scrollHeight / vh)} screens tall)` : 'whole page fits on screen',
+  }
+}
+
+export async function performAction(req: ActionRequest): Promise<ActionResult> {
+  const find = (): HTMLElement | null =>
+    req.id == null ? null : (document.querySelector(`[data-spidy-id="${req.id}"]`) as HTMLElement | null)
+
+  if (req.kind === 'scroll') {
+    const el = find()
+    if (el) {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
+      return { ok: true, message: `Scrolled element [${req.id}] into view.` }
+    }
+    const doc = document.scrollingElement ?? document.documentElement
+    const step = window.innerHeight * 0.8
+    if (req.direction === 'top') doc.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    else if (req.direction === 'bottom') doc.scrollTo({ top: doc.scrollHeight, behavior: 'instant' as ScrollBehavior })
+    else window.scrollBy({ top: req.direction === 'up' ? -step : step, behavior: 'instant' as ScrollBehavior })
+    return { ok: true, message: `Scrolled ${req.direction ?? 'down'}.` }
+  }
+
+  if (req.kind === 'key') {
+    const target = (document.activeElement as HTMLElement | null) ?? document.body
+    const init = { key: req.key, bubbles: true, cancelable: true }
+    const down = target.dispatchEvent(new KeyboardEvent('keydown', init))
+    target.dispatchEvent(new KeyboardEvent('keyup', init))
+    if (down && req.key === 'Enter') {
+      const form = (target as HTMLInputElement).form
+      if (form) form.requestSubmit()
+    }
+    return { ok: true, message: `Pressed ${req.key}.` }
+  }
+
+  const el = find()
+  if (!el) return { ok: false, message: `Element [${req.id}] no longer exists. Call read_page to get fresh element numbers.` }
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior })
+
+  if (req.kind === 'click') {
+    if ((el as HTMLButtonElement).disabled) return { ok: false, message: `Element [${req.id}] is disabled.` }
+    const r = el.getBoundingClientRect()
+    const opts = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, view: window }
+    el.dispatchEvent(new PointerEvent('pointerdown', opts))
+    el.dispatchEvent(new MouseEvent('mousedown', opts))
+    el.focus({ preventScroll: true })
+    el.dispatchEvent(new PointerEvent('pointerup', opts))
+    el.dispatchEvent(new MouseEvent('mouseup', opts))
+    el.click()
+    return { ok: true, message: `Clicked [${req.id}].` }
+  }
+
+  if (req.kind === 'type') {
+    const input = el as HTMLInputElement
+    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
+    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''}`.toLowerCase()
+    if (input.type === 'password' || /cc-|current-password|new-password|one-time-code/.test(ac) || /card.?number|cvv|cvc|security.?code|passw/.test(hint)) {
+      return { ok: false, message: 'BLOCKED: this is a password or payment field. Spidy never types these. Ask the user to fill it in themselves.' }
+    }
+    el.focus()
+    const text = req.text ?? ''
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+      const next = req.clear === false ? el.value + text : text
+      if (setter) setter.call(el, next)
+      else el.value = next
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    } else if (el.isContentEditable) {
+      if (req.clear !== false) document.execCommand('selectAll', false)
+      document.execCommand('insertText', false, text)
+    } else {
+      return { ok: false, message: `Element [${req.id}] is not a text field.` }
+    }
+    if (req.submit) {
+      const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }
+      const notHandled = el.dispatchEvent(new KeyboardEvent('keydown', init))
+      el.dispatchEvent(new KeyboardEvent('keypress', init))
+      el.dispatchEvent(new KeyboardEvent('keyup', init))
+      const form = (el as HTMLInputElement).form
+      if (notHandled && form) form.requestSubmit()
+      return { ok: true, message: `Typed "${text}" into [${req.id}] and pressed Enter.` }
+    }
+    return { ok: true, message: `Typed "${text}" into [${req.id}].` }
+  }
+
+  if (req.kind === 'select') {
+    if (!(el instanceof HTMLSelectElement)) return { ok: false, message: `Element [${req.id}] is not a dropdown. Click it instead.` }
+    const want = (req.value ?? '').toLowerCase().trim()
+    const opt =
+      Array.from(el.options).find((o) => o.value.toLowerCase() === want || o.text.toLowerCase().trim() === want) ??
+      Array.from(el.options).find((o) => o.text.toLowerCase().includes(want))
+    if (!opt) return { ok: false, message: `No option matching "${req.value}". Options: ${Array.from(el.options).map((o) => o.text.trim()).join(', ')}` }
+    el.value = opt.value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return { ok: true, message: `Selected "${opt.text.trim()}" in [${req.id}].` }
+  }
+
+  return { ok: false, message: `Unknown action ${req.kind}` }
+}

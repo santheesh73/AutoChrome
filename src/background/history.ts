@@ -1,0 +1,50 @@
+import type { ChatMessage } from './groq'
+import { SNAPSHOT_CLOSE, SNAPSHOT_OPEN } from './browser'
+
+const SNAPSHOT_RE = new RegExp(`${SNAPSHOT_OPEN}[\\s\\S]*?${SNAPSHOT_CLOSE}`, 'g')
+const OLD_SNAPSHOT = '[older page snapshot removed to save space]'
+
+/** Keeps only the newest page snapshot in the conversation; older ones are replaced by a marker. */
+export function collapseOldSnapshots(messages: ChatMessage[]): void {
+  let seenLatest = false
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role !== 'tool' || !m.content.includes(SNAPSHOT_OPEN)) continue
+    if (!seenLatest) {
+      seenLatest = true
+      continue
+    }
+    m.content = m.content.replace(SNAPSHOT_RE, OLD_SNAPSHOT)
+  }
+}
+
+/** Keeps the most recent turns within a character budget, cutting only at user-message boundaries. */
+export function trimHistory(messages: ChatMessage[], maxChars = 24_000): ChatMessage[] {
+  let total = 0
+  let cut = messages.length
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    total += (m.content?.length ?? 0) + ('tool_calls' in m && m.tool_calls ? JSON.stringify(m.tool_calls).length : 0)
+    if (m.role === 'user') {
+      if (total > maxChars && cut < messages.length) break
+      cut = i
+    }
+  }
+  return messages.slice(cut)
+}
+
+/** Makes sure every assistant tool call has a tool result (needed after a stop or crash mid-step). */
+export function repairHistory(messages: ChatMessage[]): void {
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (m.role !== 'assistant' || !m.tool_calls?.length) continue
+    const answered = new Set<string>()
+    let j = i + 1
+    while (j < messages.length && messages[j].role === 'tool') {
+      answered.add((messages[j] as { tool_call_id: string }).tool_call_id)
+      j++
+    }
+    const missing = m.tool_calls.filter((c) => !answered.has(c.id))
+    messages.splice(j, 0, ...missing.map((c): ChatMessage => ({ role: 'tool', tool_call_id: c.id, name: c.function.name, content: 'Cancelled: the user stopped Spidy.' })))
+  }
+}

@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #0b0d12;
+  --color-ink-900: #11141b;
+  --color-ink-850: #151922;
+  --color-ink-800: #1b2030;
+  --color-ink-700: #262c3d;
+  --color-ink-600: #39415a;
+  --color-ink-500: #5b6478;
+  --color-ink-400: #8b93a7;
+  --color-ink-200: #c9cedb;
+  --color-ink-100: #e8eaf0;
+  --color-spidy-400: #fb7185;
+  --color-spidy-500: #f43f5e;
+  --color-spidy-600: #e11d48;
+  --color-spidy-900: #3b0a18;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
+::selection { background: color-mix(in oklab, var(--color-spidy-500) 40%, transparent); }
+
+/* Thin dark scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--color-ink-700) transparent; }
+
+/* Markdown inside assistant replies */
+.md { line-height: 1.6; overflow-wrap: anywhere; }
+.md > * + * { margin-top: 0.6em; }
+.md ul { list-style: disc; padding-left: 1.25em; }
+.md ol { list-style: decimal; padding-left: 1.4em; }
+.md li + li { margin-top: 0.2em; }
+.md a { color: var(--color-spidy-400); text-decoration: underline; text-underline-offset: 2px; }
+.md strong { color: #fff; font-weight: 600; }
+.md h1, .md h2, .md h3 { font-weight: 600; color: #fff; }
+.md h1 { font-size: 1.15em; } .md h2 { font-size: 1.08em; } .md h3 { font-size: 1em; }
+.md code { font-family: var(--font-mono); font-size: 0.88em; background: var(--color-ink-800); padding: 0.1em 0.35em; border-radius: 4px; }
+.md pre { background: var(--color-ink-900); border: 1px solid var(--color-ink-700); border-radius: 8px; padding: 0.7em 0.9em; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { border-left: 2px solid var(--color-ink-600); padding-left: 0.8em; color: var(--color-ink-400); }
+.md table { border-collapse: collapse; font-size: 0.93em; }
+.md th, .md td { border: 1px solid var(--color-ink-700); padding: 0.3em 0.6em; }
+
+@keyframes blink { 0%, 80%, 100% { opacity: 0.25 } 40% { opacity: 1 } }
+.dot { animation: blink 1.2s infinite both; }
+.dot:nth-child(2) { animation-delay: 0.15s; } .dot:nth-child(3) { animation-delay: 0.3s; }

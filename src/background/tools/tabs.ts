@@ -1,0 +1,121 @@
+import { z } from 'zod'
+import { formatSnapshot, normalizeUrl, searchUrl, takeSnapshot, waitForLoad } from '../browser'
+import { defineTool, needTab, type ToolContext } from './types'
+import { truncate } from '../../shared/util'
+
+async function snapshotText(ctx: ToolContext): Promise<string> {
+  const tabId = needTab(ctx)
+  const snap = await takeSnapshot(tabId)
+  ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
+  return formatSnapshot(snap)
+}
+
+async function goTo(ctx: ToolContext, url: string): Promise<string> {
+  if (ctx.tabId == null) {
+    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url, active: true })
+    ctx.tabId = tab.id ?? null
+  } else {
+    await chrome.tabs.update(ctx.tabId, { url, active: true })
+  }
+  await waitForLoad(needTab(ctx), ctx.signal)
+  return snapshotText(ctx)
+}
+
+export const listTabs = defineTool({
+  name: 'list_tabs',
+  description: 'List the open tabs in this browser window with their ids, titles and URLs.',
+  schema: z.object({}),
+  label: () => 'List open tabs',
+  run: async (_args, ctx) => {
+    const tabs = await chrome.tabs.query({ windowId: ctx.windowId })
+    const own = chrome.runtime.getURL('')
+    const lines = tabs
+      .filter((t) => !t.url?.startsWith(own))
+      .map((t) => `[tab ${t.id}]${t.id === ctx.tabId ? ' (current)' : ''} ${truncate(t.title ?? '', 70)} — ${truncate(t.url ?? '', 90)}`)
+    return lines.length ? lines.join('\n') : 'No tabs are open.'
+  },
+})
+
+export const openTab = defineTool({
+  name: 'open_tab',
+  description: 'Open a URL in a new tab and make it the current tab. Accepts full URLs, bare domains like "youtube.com", or search text.',
+  schema: z.object({ url: z.string().describe('URL, domain, or search text') }),
+  label: (a) => `Open new tab: ${truncate(a.url, 50)}`,
+  run: async ({ url }, ctx) => {
+    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url: normalizeUrl(url), active: true })
+    ctx.tabId = tab.id ?? null
+    await waitForLoad(needTab(ctx), ctx.signal)
+    const t = await chrome.tabs.get(needTab(ctx))
+    return `Opened tab ${t.id}: "${t.title}" (${t.url}). It is now the current tab. Call read_page to interact with it.`
+  },
+})
+
+export const closeTabs = defineTool({
+  name: 'close_tabs',
+  description: 'Close one or more tabs by id (get ids from list_tabs).',
+  schema: z.object({ tab_ids: z.array(z.number().int()).min(1) }),
+  label: (a) => `Close ${a.tab_ids.length} tab${a.tab_ids.length > 1 ? 's' : ''}`,
+  confirm: (a) => (a.tab_ids.length >= 4 ? `Close ${a.tab_ids.length} tabs at once` : null),
+  run: async ({ tab_ids }, ctx) => {
+    await chrome.tabs.remove(tab_ids)
+    if (ctx.tabId != null && tab_ids.includes(ctx.tabId)) {
+      const [active] = await chrome.tabs.query({ windowId: ctx.windowId, active: true })
+      ctx.tabId = active?.id ?? null
+    }
+    return `Closed ${tab_ids.length} tab(s).`
+  },
+})
+
+export const switchTab = defineTool({
+  name: 'switch_tab',
+  description: 'Switch to an existing tab by id and make it the current tab.',
+  schema: z.object({ tab_id: z.number().int() }),
+  label: (a) => `Switch to tab ${a.tab_id}`,
+  run: async ({ tab_id }, ctx) => {
+    const tab = await chrome.tabs.update(tab_id, { active: true })
+    ctx.tabId = tab_id
+    return `Switched to tab ${tab_id}: "${tab?.title}" (${tab?.url}). Call read_page to see it.`
+  },
+})
+
+export const navigate = defineTool({
+  name: 'navigate',
+  description: 'Load a URL in the current tab. Accepts full URLs, bare domains, or search text. Returns a snapshot of the new page.',
+  schema: z.object({ url: z.string() }),
+  label: (a) => `Go to ${truncate(a.url, 50)}`,
+  run: async ({ url }, ctx) => goTo(ctx, normalizeUrl(url)),
+})
+
+export const webSearch = defineTool({
+  name: 'web_search',
+  description: 'Search the web with Google in the current tab. Returns a snapshot of the results page.',
+  schema: z.object({ query: z.string() }),
+  label: (a) => `Search: ${truncate(a.query, 50)}`,
+  run: async ({ query }, ctx) => goTo(ctx, searchUrl(query)),
+})
+
+export const goBack = defineTool({
+  name: 'go_back',
+  description: 'Go back to the previous page in the current tab.',
+  schema: z.object({}),
+  label: () => 'Go back',
+  run: async (_a, ctx) => {
+    await chrome.tabs.goBack(needTab(ctx))
+    await waitForLoad(needTab(ctx), ctx.signal)
+    return snapshotText(ctx)
+  },
+})
+
+export const reload = defineTool({
+  name: 'reload',
+  description: 'Reload the current tab.',
+  schema: z.object({}),
+  label: () => 'Reload page',
+  run: async (_a, ctx) => {
+    await chrome.tabs.reload(needTab(ctx))
+    await waitForLoad(needTab(ctx), ctx.signal)
+    return snapshotText(ctx)
+  },
+})
+
+export { snapshotText }
