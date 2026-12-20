@@ -69,10 +69,25 @@ interface StreamOptions {
 
 const MAX_RETRIES = 3
 
+/** Groq rejects a malformed tool call (e.g. a missing argument) with a 400 or even a 500. */
+export function isBadToolCall(_status: number, code?: string, message?: string): boolean {
+  return code === 'tool_use_failed' || /tool call validation failed|failed to call a function|did not match schema/i.test(message ?? '')
+}
+
+const TOOL_RETRY_HINT: ChatMessage = {
+  role: 'system',
+  content: 'Your last tool call was invalid (a required argument was missing or wrong). Call the tool again with ALL required arguments filled in, exactly as its schema says.',
+}
+
 /** One streaming chat-completion call to Groq, with retries for rate limits and malformed tool calls. */
 export async function chatStream(opts: StreamOptions): Promise<{ content: string; toolCalls: ToolCall[] }> {
-  const { settings, messages, tools, signal } = opts
+  const { settings, tools, signal } = opts
+  let messages = opts.messages
   for (let attempt = 0; ; attempt++) {
+    const retryBadCall = () => {
+      opts.onStatus('The model fumbled a tool call — retrying…')
+      messages = [...opts.messages, TOOL_RETRY_HINT]
+    }
     const res = await fetch(`${settings.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       signal,
@@ -82,7 +97,7 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
         messages,
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
         stream: true,
-        temperature: 0.3,
+        temperature: attempt > 0 ? 0.1 : 0.3,
       }),
     })
 
@@ -95,8 +110,8 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null
       const err = body?.error
-      if (res.status === 400 && err?.code === 'tool_use_failed' && attempt < MAX_RETRIES) {
-        opts.onStatus('The model fumbled a tool call — retrying…')
+      if (isBadToolCall(res.status, err?.code, err?.message) && attempt < MAX_RETRIES) {
+        retryBadCall()
         continue
       }
       throw new GroqError(res.status, err?.message ?? (res.statusText || `HTTP ${res.status}`), err?.code)
@@ -105,8 +120,15 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
 
     let content = ''
     const calls: ToolCall[] = []
+    let badCall = false
     for await (const chunk of parseSSE(res.body)) {
-      if (chunk.error) throw new GroqError(500, chunk.error.message ?? 'Groq stream error', chunk.error.code)
+      if (chunk.error) {
+        if (isBadToolCall(500, chunk.error.code, chunk.error.message) && attempt < MAX_RETRIES) {
+          badCall = true
+          break
+        }
+        throw new GroqError(500, chunk.error.message ?? 'Groq stream error', chunk.error.code)
+      }
       const delta = chunk.choices?.[0]?.delta
       if (!delta) continue
       if (typeof delta.content === 'string' && delta.content) {
@@ -120,6 +142,10 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
         if (tc.function?.name) calls[i].function.name += tc.function.name
         if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments
       }
+    }
+    if (badCall) {
+      retryBadCall()
+      continue
     }
     const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${Date.now()}_${i}` }))
     return { content, toolCalls }
@@ -158,6 +184,8 @@ export function friendlyError(e: unknown, model: string): { message: string; act
     if (e.status === 404 || e.code === 'model_not_found' || e.code === 'model_decommissioned')
       return { message: `The model "${model}" isn't available on Groq. Pick another one in Settings.`, action: 'open_settings' }
     if (e.status === 429) return { message: 'Groq rate limit reached. Wait a minute and try again, or pick a lighter model in Settings.' }
+    if (isBadToolCall(e.status, e.code, e.message))
+      return { message: `"${model}" keeps producing invalid tool calls. Try again, or pick a stronger model (such as openai/gpt-oss-120b) in Settings.`, action: 'open_settings' }
     return { message: `Groq error (${e.status}): ${e.message}` }
   }
   if (e instanceof TypeError) return { message: "Couldn't reach Groq. Check your internet connection." }
