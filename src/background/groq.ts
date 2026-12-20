@@ -6,6 +6,40 @@ export interface ToolCall {
   id: string
   type: 'function'
   function: { name: string; arguments: string }
+  /** Provider-specific data that must be sent back unchanged (Gemini's thought_signature). */
+  extra_content?: unknown
+}
+
+/** Gemini accepts this stand-in for tool calls it did not produce itself (e.g. from an earlier Groq chat). */
+export const GEMINI_SKIP_SIGNATURE = { google: { thought_signature: 'skip_thought_signature_validator' } }
+
+/**
+ * Adapts the stored conversation to the provider about to receive it:
+ * Gemini needs every tool call to carry a thought signature; other providers reject the extra field.
+ */
+export function prepareMessages(provider: Settings['provider'], messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => {
+    if (m.role !== 'assistant' || !m.tool_calls?.length) return m
+    return {
+      ...m,
+      tool_calls: m.tool_calls.map((c) => {
+        const { extra_content: _drop, ...rest } = c
+        return provider === 'gemini' ? { ...rest, extra_content: c.extra_content ?? GEMINI_SKIP_SIGNATURE } : rest
+      }),
+    }
+  })
+}
+
+export function authHeaders(s: Pick<Settings, 'apiKey'>): Record<string, string> {
+  return { Authorization: `Bearer ${s.apiKey || 'none'}` }
+}
+
+/** Providers sometimes wrap the error in a list ([{ error }]) instead of { error }. */
+export async function readError(res: Response): Promise<{ message?: string; code?: string } | undefined> {
+  const raw = (await res.json().catch(() => null)) as unknown
+  const body = (Array.isArray(raw) ? raw[0] : raw) as { error?: { message?: string; code?: string | number; status?: string } } | null
+  const e = body?.error
+  return e ? { message: e.message, code: e.code != null ? String(e.code) : e.status } : undefined
 }
 
 export type ChatMessage =
@@ -99,10 +133,10 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
     const res = await fetch(`${apiBase(settings)}/chat/completions`, {
       method: 'POST',
       signal,
-      headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(settings), 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: settings.model,
-        messages,
+        messages: prepareMessages(settings.provider, messages),
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
         stream: true,
         temperature: attempt > 0 ? 0.1 : 0.3,
@@ -116,10 +150,15 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
       continue
     }
     if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null
-      const err = body?.error
+      const err = await readError(res)
       if (isBadToolCall(res.status, err?.code, err?.message) && attempt < MAX_RETRIES) {
         retryBadCall()
+        continue
+      }
+      if ([500, 502, 503, 504].includes(res.status) && attempt < MAX_RETRIES) {
+        const wait = 2 ** attempt * 2
+        opts.onStatus(`The model service is busy — retrying in ${wait}s…`)
+        await sleep(wait * 1000, signal)
         continue
       }
       throw new GroqError(res.status, err?.message ?? (res.statusText || `HTTP ${res.status}`), err?.code)
@@ -144,9 +183,11 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
         opts.onDelta(delta.content)
       }
       for (const tc of delta.tool_calls ?? []) {
-        const i: number = tc.index ?? calls.length
+        // Some providers (Gemini) send each complete call in its own chunk with no index.
+        const i: number = tc.index ?? (tc.id ? calls.length : Math.max(calls.length - 1, 0))
         calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } }
         if (tc.id) calls[i].id = tc.id
+        if (tc.extra_content) calls[i].extra_content = tc.extra_content
         if (tc.function?.name) calls[i].function.name += tc.function.name
         if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments
       }
@@ -168,35 +209,36 @@ function retryAfterSeconds(header: string | null): number | null {
 
 /** Lists the models available to this API key. */
 export async function listModels(settings: Pick<Settings, 'apiKey' | 'baseUrl'>): Promise<string[]> {
-  const res = await fetch(`${apiBase(settings)}/models`, {
-    headers: { Authorization: `Bearer ${settings.apiKey}` },
-  })
+  const res = await fetch(`${apiBase(settings)}/models`, { headers: authHeaders(settings) })
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
-    throw new GroqError(res.status, body?.error?.message ?? `HTTP ${res.status}`)
+    const err = await readError(res)
+    throw new GroqError(res.status, err?.message ?? `HTTP ${res.status}`)
   }
-  const body = (await res.json()) as { data: { id: string; active?: boolean }[] }
-  return body.data
-    .filter((m) => m.active !== false)
-    .map((m) => m.id)
-    .sort()
+  const body = (await res.json()) as { data?: { id: string; active?: boolean }[]; models?: { name: string }[] }
+  // Ollama's /v1/models and Gemini's list use the usual shape; Gemini prefixes ids with "models/".
+  const ids = ((body.data ?? body.models?.map((m) => ({ id: m.name, active: true })) ?? []) as { id: string; active?: boolean }[]).filter((m) => m.active !== false).map((m) => m.id.replace(/^models\//, ''))
+  return [...new Set(ids)].sort()
 }
 
-export const isSpeechModel = (id: string) => /whisper/i.test(id)
-export const isChatModel = (id: string) => !/whisper|tts|guard|orpheus|playai|distil/i.test(id)
-
-/** Turns API errors into a sentence a person can act on. */
-export function friendlyError(e: unknown, model: string): { message: string; action?: 'open_settings' } {
+/** Turns API errors into a sentence a person can act on. `who` names the service ("Gemini", "Ollama"…). */
+export function friendlyError(e: unknown, model: string, who = 'the model service', local = false): { message: string; action?: 'open_settings' } {
   if (e instanceof GroqError) {
-    if (e.status === 401) return { message: 'Groq rejected the API key. Check it in Settings.', action: 'open_settings' }
+    if (e.status === 401 || e.status === 403 || /api key not valid|invalid api key|api_key_invalid/i.test(e.message))
+      return { message: `${who} rejected the API key. Check it in Settings.`, action: 'open_settings' }
     if (e.code === 'insecure_base_url') return { message: e.message, action: 'open_settings' }
     if (e.status === 404 || e.code === 'model_not_found' || e.code === 'model_decommissioned')
-      return { message: `The model "${model}" isn't available on Groq. Pick another one in Settings.`, action: 'open_settings' }
-    if (e.status === 429) return { message: 'Groq rate limit reached. Wait a minute and try again, or pick a lighter model in Settings.' }
+      return { message: `The model "${model}" isn't available on ${who}. Pick another one in Settings.`, action: 'open_settings' }
+    if (e.status === 429) return { message: `${who} rate limit or quota reached. Wait a minute and try again, pick a lighter model, or check your plan.` }
     if (isBadToolCall(e.status, e.code, e.message))
-      return { message: `"${model}" keeps producing invalid tool calls. Try again, or pick a stronger model (such as openai/gpt-oss-120b) in Settings.`, action: 'open_settings' }
-    return { message: `Groq error (${e.status}): ${e.message}` }
+      return { message: `"${model}" keeps producing invalid tool calls. Try again, or pick a stronger model in Settings.`, action: 'open_settings' }
+    if (e.status === 503 || e.status === 502 || e.status === 504) return { message: `${who} is overloaded right now. Try again in a moment.` }
+    return { message: `${who} error (${e.status}): ${e.message}` }
   }
-  if (e instanceof TypeError) return { message: "Couldn't reach Groq. Check your internet connection." }
+  if (e instanceof TypeError)
+    return {
+      message: local
+        ? `Couldn't reach ${who}. Is it running? Start it with OLLAMA_ORIGINS=chrome-extension://* so Chrome is allowed to connect.`
+        : `Couldn't reach ${who}. Check your internet connection.`,
+    }
   return { message: e instanceof Error ? e.message : String(e) }
 }

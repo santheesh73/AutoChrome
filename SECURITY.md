@@ -5,8 +5,8 @@ Spidy can read and act on any website you open, so it is built to assume that **
 ## Where your data goes
 | Data | Goes to | Notes |
 |---|---|---|
-| Your messages, page text and element lists | The API address in Settings (Groq by default) | Over https only (plain http is allowed only for `localhost`, for local models). Card numbers, ID numbers and API secrets are removed from page text first. |
-| Voice recordings | Groq Whisper | Only while the mic is on. |
+| Your messages, page text and element lists | The provider you pick in Settings (Groq, Gemini, Ollama or a custom address) | Over https only (plain http is allowed only for `localhost`, for local models). Card numbers, ID numbers and API secrets are removed from page text first. |
+| Voice recordings | Groq Whisper (needs a Groq key even if chat uses Gemini or Ollama) | Only while the mic is on. |
 | Wake word audio | Google, through Chrome's built-in speech recognition | Only while "Hey Spidy" is turned on and the panel is open. |
 | API key, settings, memories, routines, activity log | `chrome.storage.local` in your browser only | Not readable by web pages (`TRUSTED_CONTEXTS`). Use Settings → "Delete everything" to wipe it. |
 | Chat history | `chrome.storage.session` | Kept in memory; gone when Chrome closes. |
@@ -43,8 +43,10 @@ Spidy has no server and no analytics.
 ## What this does not protect against
 - A page can still influence the AI in subtle ways. Detection is heuristic. Approvals on risky and sensitive actions are the real safety net, so don't switch them off on sites you don't trust.
 - The extension needs access to all websites to work. Don't use it with a Chrome profile that holds accounts you wouldn't trust an assistant with.
-- Anyone with access to your unlocked computer can read the key from the browser profile. Revoke it at console.groq.com/keys if the computer is lost.
+- Anyone with access to your unlocked computer can read the key from the browser profile. Revoke it at console.groq.com/keys or aistudio.google.com/apikey if the computer is lost.
 - Chrome's wake-word recognition is Google's service, not Spidy's.
 
 ## Reporting a problem
 Open an issue on the GitHub repository (don't include your API key).
+
+Note: with Gemini on a free tier, Google's terms may allow prompts to be used to improve its products. Ollama keeps everything on your computer.

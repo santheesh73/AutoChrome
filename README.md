@@ -1,7 +1,7 @@
 # 🕷️ Spidy — your AI agent inside Chrome
 
 Spidy lives in Chrome's side panel. Tell it what you want and it reads pages, searches,
-clicks, types and manages your tabs for you. It is powered by [Groq](https://groq.com).
+clicks, types and manages your tabs for you. It runs on the AI provider you choose: [Groq](https://groq.com), Google Gemini, a local Ollama model, or any OpenAI-compatible API.
 
 ![Spidy at work](docs/search.png)
 
@@ -14,8 +14,8 @@ clicks, types and manages your tabs for you. It is powered by [Groq](https://gro
    ```
 2. Open `chrome://extensions`, turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose the `dist` folder (or the unzipped `spidy-extension` folder).
-4. Spidy's Settings page opens. Paste your Groq API key from
-   [console.groq.com/keys](https://console.groq.com/keys), click **Save** — it checks the key
+4. Spidy's Settings page opens. Pick a provider (Groq, Gemini, Ollama or Custom) and paste its API key
+   ([Groq keys](https://console.groq.com/keys), [Gemini keys](https://aistudio.google.com/apikey); Ollama needs none), click **Save** — it checks the key
    and lists the models available to you.
 5. Click the Spidy icon in the toolbar (pin it first) or press **Ctrl+Shift+Y** / **⌘+Shift+Y**.
 
@@ -109,10 +109,18 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
 
 ## Testing
 
-`pnpm test` (unit), `pnpm build && pnpm e2e` (30 checks with a fake Groq API), and `node tests/e2e/live.mjs` (real Groq; needs `GROQ_API_KEY`).
+`pnpm test` (unit), `pnpm build && pnpm e2e` (30+ checks with a fake model API), and `node tests/e2e/live.mjs` (real API; set `SPIDY_PROVIDER=gemini` for Gemini, and `GROQ_API_KEY` or the provider's key).
 The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, approval cards, memory, history and vision.
 
 ## Notes
 
 - Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically.
 - Not yet done: Chrome Web Store packaging.
+
+## Providers
+| Provider | Key | Notes |
+|---|---|---|
+| Groq | needed | Fast. Default model `openai/gpt-oss-120b`. Free tier is rate limited. Also does voice. |
+| Gemini | needed | Chat, tools and vision with the same model. On free tiers Google may use prompts to improve its products, so avoid private pages. Voice needs a separate Groq key (Settings → Voice). |
+| Ollama | none | Runs on your computer; start it with `OLLAMA_ORIGINS=chrome-extension://* ollama serve`. Pick a model that supports tool calling. Voice needs a Groq key. |
+| Custom | usually | Any OpenAI-compatible `https://` address. |

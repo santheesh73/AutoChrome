@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { apiBase, GroqError } from '../groq'
+import { visionModelFor } from '../../shared/providers'
+import { apiBase, authHeaders, GroqError } from '../groq'
 import { truncate } from '../../shared/util'
 import { defineTool, needTab } from './types'
 
@@ -17,9 +18,9 @@ export const lookAtScreen = defineTool({
     const res = await fetch(`${apiBase(ctx.settings)}/chat/completions`, {
       method: 'POST',
       signal: ctx.signal,
-      headers: { Authorization: `Bearer ${ctx.settings.apiKey}`, 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(ctx.settings), 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: ctx.settings.visionModel,
+        model: visionModelFor(ctx.settings),
         max_tokens: 700,
         messages: [
           {
@@ -35,6 +36,6 @@ export const lookAtScreen = defineTool({
     const body = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } } | null
     if (!res.ok) throw new GroqError(res.status, body?.error?.message ?? `HTTP ${res.status}`)
     const answer = (body?.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
-    return `Vision model (${ctx.settings.visionModel}) says:\n${answer || '(no answer)'}`
+    return `Vision model (${visionModelFor(ctx.settings)}) says:\n${answer || '(no answer)'}`
   },
 })

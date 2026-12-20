@@ -1,7 +1,16 @@
+import type { Provider } from './providers'
+
 export type VoiceReplies = 'voice' | 'always' | 'off'
 
 export interface Settings {
+  /** Which service the main model comes from. */
+  provider: Provider
+  /** Key for the main provider (not needed for Ollama). */
   apiKey: string
+  /** Groq key used only for speech-to-text when the main provider isn't Groq. */
+  voiceKey: string
+  /** Each provider's own key and model, remembered when you switch. */
+  saved: Partial<Record<Provider, { apiKey: string; model: string; baseUrl?: string }>>
   model: string
   baseUrl: string
   maxSteps: number
@@ -25,7 +34,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  provider: 'groq',
   apiKey: '',
+  voiceKey: '',
+  saved: {},
   model: 'openai/gpt-oss-120b',
   baseUrl: 'https://api.groq.com/openai/v1',
   maxSteps: 25,

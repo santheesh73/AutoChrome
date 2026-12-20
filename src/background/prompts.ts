@@ -1,3 +1,4 @@
+import { visionModelFor } from '../shared/providers'
 import { getMemories } from '../shared/settings'
 import { truncate } from '../shared/util'
 import type { ToolContext } from './tools'
@@ -30,7 +31,7 @@ ${unattended ? '\n## Unattended run\nThis is a scheduled routine and the user is
 - Do one action at a time and check the result. If something fails twice, try a different approach or ask the user.
 - If the request is ambiguous or needs information only the user has, ask a short question instead of guessing.
 - Answer simple questions and small talk directly, without tools.
-- For the user's own past browsing use search_history; for saved pages use search_bookmarks.${ctx.settings.visionModel ? '\n- If the page text is not enough (images, charts, canvas), use look_at_screen.' : ''}
+- For the user's own past browsing use search_history; for saved pages use search_bookmarks.${visionModelFor(ctx.settings) ? '\n- If the page text is not enough (images, charts, canvas), use look_at_screen.' : ''}
 
 ## Safety rules
 - Never type passwords, card numbers, CVV codes, bank details or government ID numbers. Ask the user to do that step themselves.

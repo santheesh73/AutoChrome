@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { hasChatAccess, PROVIDERS } from '../shared/providers'
 import { getRoutines, getSettings, onSettingsChanged, onStorageKey } from '../shared/settings'
 import { plainText, replyText, uiKey, type Turn } from '../shared/transcript'
 import type { Routine, Settings, TranscriptBroadcast } from '../shared/types'
@@ -94,15 +95,15 @@ export function App() {
   }
 
   const runRoutine = (r: Routine) => submit(r.prompt, false, r.name)
-  const needsKey = settings !== null && !settings.apiKey
+  const needsKey = settings !== null && !hasChatAccess(settings)
 
   return (
     <div className="flex h-full flex-col">
-      <Header model={settings?.model} onNewChat={newChat} routines={routines} onRunRoutine={runRoutine} busy={busy} />
+      <Header model={settings?.model} provider={settings ? PROVIDERS[settings.provider].label : undefined} onNewChat={newChat} routines={routines} onRunRoutine={runRoutine} busy={busy} />
       {needsKey && (
         <div className="mx-3 mt-3 rounded-xl border border-spidy-500/30 bg-spidy-900/40 p-3 text-[13px]">
-          <p className="font-medium text-white">Spidy needs a Groq API key</p>
-          <p className="mt-1 text-ink-400">Add your key once in Settings. It stays in this browser and is only sent to Groq.</p>
+          <p className="font-medium text-white">Spidy needs {settings ? `a ${PROVIDERS[settings.provider].label} API key` : 'an API key'}</p>
+          <p className="mt-1 text-ink-400">Add your key once in Settings. It stays in this browser and is only sent to the service you chose.</p>
           <button
             onClick={() => chrome.runtime.openOptionsPage()}
             className="mt-2.5 rounded-lg bg-spidy-500 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-spidy-600"

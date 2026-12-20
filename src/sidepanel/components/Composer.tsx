@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { speechConfig } from '../../shared/providers'
 import { getSettings } from '../../shared/settings'
 import { send } from '../connection'
 import { useStore } from '../store'
@@ -62,7 +63,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
     setNotice('')
     stopSpeaking()
     const settings = await getSettings()
-    if (!settings.apiKey) return setNotice('Add your Groq API key in Settings first.')
+    if (!speechConfig(settings)) return setNotice('Voice needs a Groq key for speech-to-text. Add it in Settings → Voice.')
     const rec = new Recorder()
     recorder.current = rec
     setMic({ state: 'recording', level: 0 })

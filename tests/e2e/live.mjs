@@ -23,14 +23,18 @@ const context = await chromium.launchPersistentContext(profile, {
   args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
 })
 
-const model = process.env.SPIDY_MODEL ?? 'openai/gpt-oss-120b'
+const provider = process.env.SPIDY_PROVIDER ?? 'groq'
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
+const model = process.env.SPIDY_MODEL ?? (provider === 'gemini' ? 'gemini-2.5-flash' : 'openai/gpt-oss-120b')
 let failures = 0
 try {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
   const extId = new URL(sw.url()).host
   await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), {
-    apiKey: process.env.GROQ_API_KEY ?? 'proxy-injected', model, baseUrl: 'https://api.groq.com/openai/v1', maxSteps: 15, confirmRisky: true,
-    sttModel: 'whisper-large-v3-turbo', voiceReplies: 'off', visionModel: process.env.SPIDY_VISION ?? 'qwen/qwen3.8-27b', realInput: false,
+    provider, apiKey: process.env.GROQ_API_KEY ?? 'proxy-injected', voiceKey: 'proxy-injected', model,
+    baseUrl: provider === 'gemini' ? GEMINI_URL : 'https://api.groq.com/openai/v1', maxSteps: 15, confirmRisky: true,
+    sttModel: 'whisper-large-v3-turbo', voiceReplies: 'off', realInput: false,
+    visionModel: provider === 'gemini' ? '' : (process.env.SPIDY_VISION ?? 'qwen/qwen3.8-27b'),
   })
   // The settings page opens on install; wait for it so it doesn't hijack the shop tab.
   await context.waitForEvent('page', { predicate: (p) => p.url().includes('/options/'), timeout: 3000 }).catch(() => {})
@@ -65,7 +69,7 @@ try {
     console.log(out.split('\n').map((l) => '   │ ' + l).join('\n'))
   }
 
-  console.log(`Live test with ${model}`)
+  console.log(`Live test with ${provider} / ${model}`)
   await runTask('plain chat', 'Hi Spidy! In one sentence, what can you do?', { expect: (o) => o.length > 20 && !/error/i.test(o) })
   await runTask('summarise current page', 'What is on this page?', { expect: (o) => /shop/i.test(o) })
   await runTask('search the shop', 'Search this shop for "laptop" and tell me the cheapest one with its price.', {

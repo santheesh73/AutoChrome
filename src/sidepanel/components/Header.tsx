@@ -4,13 +4,14 @@ import type { Routine } from '../../shared/types'
 
 interface Props {
   model?: string
+  provider?: string
   onNewChat: () => void
   routines: Routine[]
   onRunRoutine: (r: Routine) => void
   busy: boolean
 }
 
-export function Header({ model, onNewChat, routines, onRunRoutine, busy }: Props) {
+export function Header({ model, provider, onNewChat, routines, onRunRoutine, busy }: Props) {
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -27,7 +28,7 @@ export function Header({ model, onNewChat, routines, onRunRoutine, busy }: Props
       </div>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="text-[15px] font-semibold tracking-tight text-white">Spidy</div>
-        <div className="truncate text-[11px] text-ink-400">{model ? `Groq · ${model}` : 'Groq'}</div>
+        <div className="truncate text-[11px] text-ink-400">{model ? `${provider ?? 'Groq'} · ${model}` : (provider ?? 'Groq')}</div>
       </div>
       <div className="relative" ref={menu}>
         <IconButton label="Routines" onClick={() => setOpen(!open)}>

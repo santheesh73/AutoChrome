@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { isChatModel, isSpeechModel, listModels } from '../background/groq'
+import { listModels } from '../background/groq'
+import { hasChatAccess, isChatModel, isLocalProvider, isSpeechModel, PROVIDERS, type Provider } from '../shared/providers'
+import { friendlyError } from '../background/groq'
 import { Logo } from '../shared/Logo'
 import { clearAudit, getAudit, type AuditEntry } from '../shared/audit'
 import { parseSiteList, validateBaseUrl } from '../shared/security'
 import { getMemories, getRoutines, getSettings, onStorageKey, saveSettings, setMemories, setRoutines } from '../shared/settings'
-import { DEFAULT_SETTINGS, type Memory, type Routine, type RoutineSchedule, type Settings } from '../shared/types'
+import { type Memory, type Routine, type RoutineSchedule, type Settings } from '../shared/types'
 import { uid } from '../shared/util'
 
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; models: string[] } | { state: 'error'; message: string }
@@ -28,7 +30,7 @@ export function Options() {
       setS(loaded)
       setBlockedText(loaded.blockedSites.join('\n'))
       setAskText(loaded.askSites.join('\n'))
-      if (loaded.apiKey) void runCheck(loaded)
+      if (hasChatAccess(loaded)) void runCheck(loaded)
     })
     if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 200)
   }, [])
@@ -38,7 +40,7 @@ export function Options() {
     try {
       setCheck({ state: 'ok', models: await listModels(settings) })
     } catch (e) {
-      setCheck({ state: 'error', message: e instanceof Error ? e.message : String(e) })
+      setCheck({ state: 'error', message: friendlyError(e, settings.model, PROVIDERS[settings.provider].label, isLocalProvider(settings.provider)).message })
     }
   }
 
@@ -48,20 +50,39 @@ export function Options() {
     setSaved(false)
   }
   const save = async () => {
-    const baseUrl = s.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl
-    const bad = validateBaseUrl(baseUrl)
+    const baseUrl = s.provider === 'custom' ? s.baseUrl.trim() : PROVIDERS[s.provider].baseUrl
+    const bad = baseUrl ? validateBaseUrl(baseUrl) : 'Enter the API address for your custom provider.'
     if (bad) {
       setSaveError(bad)
       setSaved(false)
       return
     }
     setSaveError('')
-    const trimmed = { ...s, apiKey: s.apiKey.trim(), baseUrl, blockedSites: parseSiteList(blockedText), askSites: parseSiteList(askText) }
+    const trimmed = { ...s, apiKey: s.apiKey.trim(), voiceKey: s.voiceKey.trim(), baseUrl, blockedSites: parseSiteList(blockedText), askSites: parseSiteList(askText) }
     setS(await saveSettings(trimmed))
     setBlockedText(trimmed.blockedSites.join('\n'))
     setAskText(trimmed.askSites.join('\n'))
     setSaved(true)
-    if (trimmed.apiKey) void runCheck(trimmed)
+    if (hasChatAccess(trimmed)) void runCheck(trimmed)
+  }
+
+  const switchProvider = (next: Provider) => {
+    if (next === s.provider) return
+    const saved = { ...s.saved, [s.provider]: { apiKey: s.apiKey, model: s.model, baseUrl: s.baseUrl } }
+    const info = PROVIDERS[next]
+    const prev = saved[next]
+    setS({
+      ...s,
+      saved,
+      provider: next,
+      apiKey: prev?.apiKey ?? '',
+      model: prev?.model ?? info.defaultModel,
+      baseUrl: next === 'custom' ? (prev?.baseUrl ?? '') : info.baseUrl,
+      visionModel: '',
+    })
+    setCheck({ state: 'idle' })
+    setSaved(false)
+    setSaveError('')
   }
   const toggleRealInput = async (on: boolean) => {
     // The debugger permission is optional: Chrome asks the user the first time.
@@ -83,35 +104,73 @@ export function Options() {
         </div>
         <div>
           <h1 className="text-xl font-semibold text-white">Spidy Settings</h1>
-          <p className="text-[13px] text-ink-400">Your AI agent inside Chrome, powered by Groq.</p>
+          <p className="text-[13px] text-ink-400">Your AI agent inside Chrome, choose your AI provider below.</p>
         </div>
       </div>
 
       <section className="mt-8 rounded-2xl border border-ink-800 bg-ink-900 p-5">
-        <label htmlFor="key" className={h2}>Groq API key</label>
-        <p className={hint}>
-          Get one at{' '}
-          <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-spidy-400 underline underline-offset-2">console.groq.com/keys</a>.
-          It is stored only in this browser and sent only to Groq.
-        </p>
-        <div className="mt-2.5 flex gap-2">
-          <input
-            id="key"
-            type={showKey ? 'text' : 'password'}
-            value={s.apiKey}
-            onChange={(e) => update({ apiKey: e.target.value })}
-            placeholder="gsk_…"
-            autoComplete="off"
-            spellCheck={false}
-            className={`${input} min-w-0 flex-1 font-mono`}
-          />
-          <button onClick={() => setShowKey(!showKey)} className="rounded-lg border border-ink-700 px-3 text-[12.5px] text-ink-200 hover:bg-ink-800">
-            {showKey ? 'Hide' : 'Show'}
-          </button>
+        <h2 className={h2}>AI provider</h2>
+        <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="AI provider">
+          {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
+            <button
+              key={p}
+              role="radio"
+              aria-checked={s.provider === p}
+              onClick={() => switchProvider(p)}
+              className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${s.provider === p ? 'border-spidy-500 bg-spidy-900/40' : 'border-ink-700 bg-ink-950 hover:border-ink-600'}`}
+            >
+              <span className="block text-[13.5px] font-medium text-white">{PROVIDERS[p].label}</span>
+              <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-400">{PROVIDERS[p].blurb}</span>
+            </button>
+          ))}
         </div>
-        <div className="mt-2 min-h-5 text-[12.5px]">
-          {check.state === 'checking' && <span className="text-ink-400">Checking key…</span>}
-          {check.state === 'ok' && <span className="text-emerald-400">✓ Key works — {chat.length} chat models available</span>}
+
+        {s.provider === 'custom' && (
+          <>
+            <label htmlFor="base" className="mt-4 block text-[13px] font-medium text-white">API base URL</label>
+            <input id="base" value={s.baseUrl} onChange={(e) => update({ baseUrl: e.target.value })} placeholder="https://api.example.com/v1" className={`${input} mt-2 font-mono`} />
+          </>
+        )}
+
+        {PROVIDERS[s.provider].needsKey ? (
+          <>
+            <label htmlFor="key" className="mt-4 block text-[13px] font-medium text-white">{PROVIDERS[s.provider].label} API key</label>
+            <p className={hint}>
+              {PROVIDERS[s.provider].keyUrl && (
+                <>
+                  Get one at{' '}
+                  <a href={PROVIDERS[s.provider].keyUrl} target="_blank" rel="noreferrer" className="text-spidy-400 underline underline-offset-2">{PROVIDERS[s.provider].keyUrl!.replace('https://', '')}</a>.{' '}
+                </>
+              )}
+              It is stored only in this browser and sent only to this provider.
+            </p>
+            <div className="mt-2.5 flex gap-2">
+              <input
+                id="key"
+                type={showKey ? 'text' : 'password'}
+                value={s.apiKey}
+                onChange={(e) => update({ apiKey: e.target.value })}
+                placeholder={PROVIDERS[s.provider].keyPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                className={`${input} min-w-0 flex-1 font-mono`}
+              />
+              <button onClick={() => setShowKey(!showKey)} className="rounded-lg border border-ink-700 px-3 text-[12.5px] text-ink-200 hover:bg-ink-800">
+                {showKey ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="mt-4 rounded-xl border border-ink-700 bg-ink-950 p-3 text-[12.5px] text-ink-400">
+            <p className="text-ink-200">No key needed. Ollama must be running and allowed to talk to Chrome extensions:</p>
+            <code className="mt-1.5 block overflow-x-auto rounded bg-ink-900 px-2 py-1.5 font-mono text-[12px] text-ink-100">OLLAMA_ORIGINS=chrome-extension://* ollama serve</code>
+            <p className="mt-1.5">Use a model that supports tool calling (for example qwen3 or llama3.1). Small models make more mistakes.</p>
+          </div>
+        )}
+
+        <div className="mt-2 min-h-5 text-[12.5px]" aria-live="polite">
+          {check.state === 'checking' && <span className="text-ink-400">Checking connection…</span>}
+          {check.state === 'ok' && <span className="text-emerald-400">✓ Connected — {chat.length} chat models available</span>}
           {check.state === 'error' && <span className="text-red-300">✗ {check.message}</span>}
         </div>
 
@@ -130,7 +189,17 @@ export function Options() {
 
       <section className={card}>
         <h2 className={h2}>Voice</h2>
-        <p className={hint}>Tap the mic in the panel or press Ctrl+Shift+U. Speech is transcribed by Groq Whisper.</p>
+        <p className={hint}>Tap the mic in the panel or press Ctrl+Shift+U. Speech is transcribed by Whisper on Groq.</p>
+        {(s.provider === 'gemini' || s.provider === 'ollama') && (
+          <>
+            <label htmlFor="voicekey" className="mt-4 block text-[13px] font-medium text-white">Groq key for voice (optional)</label>
+            <p className={hint}>
+              {PROVIDERS[s.provider].label} can't transcribe speech, so the mic uses Groq's Whisper. Get a free key at{' '}
+              <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-spidy-400 underline underline-offset-2">console.groq.com/keys</a>. Leave empty to turn the mic off.
+            </p>
+            <input id="voicekey" type="password" value={s.voiceKey} onChange={(e) => update({ voiceKey: e.target.value })} placeholder="gsk_…" autoComplete="off" spellCheck={false} className={`${input} mt-2 font-mono`} />
+          </>
+        )}
         <label htmlFor="stt" className="mt-4 block text-[13px] font-medium text-white">Speech-to-text model</label>
         <select id="stt" value={s.sttModel} onChange={(e) => update({ sttModel: e.target.value })} className={`${input} mt-2`}>
           {[...new Set([s.sttModel, ...(speech.length ? speech : ['whisper-large-v3-turbo', 'whisper-large-v3'])])].map((m) => (
@@ -174,20 +243,15 @@ export function Options() {
           </span>
         </label>
         <label htmlFor="vision" className="mt-4 block text-[13px] font-medium text-white">Vision model (screenshots)</label>
-        <p className={hint}>Lets Spidy look at the screen when page text isn't enough. Choose an image-capable model, e.g. qwen/qwen3.8-27b.</p>
+        <p className={hint}>Lets Spidy look at the screen when page text isn't enough. Choose an image-capable model (on Groq, e.g. qwen/qwen3.8-27b; every Gemini model can see).</p>
         <select id="vision" value={s.visionModel} onChange={(e) => update({ visionModel: e.target.value })} className={`${input} mt-2`}>
-          <option value="">Off</option>
+          <option value="">{s.provider === 'gemini' ? 'Same as main model' : 'Off'}</option>
           {[...new Set([...(s.visionModel ? [s.visionModel] : []), ...chat])].map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
         <div className="mt-4">
           <label htmlFor="steps" className="text-[13px] font-medium text-white">Max steps per request: {s.maxSteps}</label>
           <input id="steps" type="range" min={5} max={50} value={s.maxSteps} onChange={(e) => update({ maxSteps: Number(e.target.value) })} className="mt-2 w-full accent-spidy-500" />
         </div>
-        <details className="mt-3">
-          <summary className="cursor-pointer text-[12.5px] text-ink-400 hover:text-ink-200">Advanced</summary>
-          <label htmlFor="base" className="mt-3 block text-[13px] font-medium text-white">API base URL</label>
-          <input id="base" value={s.baseUrl} onChange={(e) => update({ baseUrl: e.target.value })} className={`${input} mt-2 font-mono`} />
-        </details>
       </section>
 
       <section className={card} id="security">

@@ -97,11 +97,11 @@ try {
     })
 
     await check('settings page validates the key and lists models', async () => {
-      await options.getByPlaceholder('gsk_…').fill('test-key')
-      await options.getByText('Advanced').click()
+      await options.getByRole('radio', { name: /Custom/ }).click()
       await options.locator('#base').fill(`${base}/v1`)
+      await options.locator('#key').fill('test-key')
       await options.getByRole('button', { name: 'Save', exact: true }).click()
-      await options.getByText('Key works — 2 chat models available').waitFor({ timeout: 5000 })
+      await options.getByText('Connected — 2 chat models available').waitFor({ timeout: 5000 })
     })
 
     await check('streams a plain reply', async () => {
@@ -349,9 +349,23 @@ try {
       assert((await violated('fetch')).startsWith('connect-src'), 'plain-http request was not blocked')
     })
 
+    await check('settings: provider picker shows the right fields for Gemini, Ollama and Groq', async () => {
+      await options.reload()
+      await options.getByRole('radio', { name: /Gemini/ }).click()
+      await options.getByText('aistudio.google.com').first().waitFor({ timeout: 3000 })
+      await options.locator('#voicekey').waitFor({ timeout: 3000 })
+      assert((await options.locator('#key').count()) === 1, 'Gemini needs a key field')
+      await options.getByRole('radio', { name: /Ollama/ }).click()
+      await options.getByText('OLLAMA_ORIGINS').first().waitFor({ timeout: 3000 })
+      assert((await options.locator('#key').count()) === 0, 'Ollama should not ask for a key')
+      await options.getByRole('radio', { name: /Groq/ }).click()
+      assert((await options.locator('#voicekey').count()) === 0, 'Groq should not ask for a separate voice key')
+      await options.reload()
+    })
+
     await check('security: settings refuse an insecure API address and show the activity log', async () => {
       await options.reload()
-      await options.getByText('Advanced').click()
+      await options.getByRole('radio', { name: /Custom/ }).click()
       await options.locator('#base').fill('http://evil.example/v1')
       await options.getByRole('button', { name: 'Save', exact: true }).click()
       await options.getByRole('alert').waitFor({ timeout: 3000 })

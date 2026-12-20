@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { appendAudit } from '../shared/audit'
+import { hasChatAccess, isLocalProvider, PROVIDERS } from '../shared/providers'
 import { hostOf } from '../shared/security'
 import { getSettings } from '../shared/settings'
 import type { BgToPanel, Step } from '../shared/types'
@@ -71,8 +72,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   }
   const settings = await getSettings()
   emit({ type: 'turn_start', viaVoice: opts.viaVoice, routine: opts.routine })
-  if (!settings.apiKey) {
-    emit({ type: 'error', message: 'Add your Groq API key in Settings to wake Spidy up.', action: 'open_settings' })
+  if (!hasChatAccess(settings)) {
+    emit({ type: 'error', message: `Add your ${PROVIDERS[settings.provider].label} API key in Settings to wake Spidy up.`, action: 'open_settings' })
     emit({ type: 'turn_end' })
     return ''
   }
@@ -134,7 +135,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       history.push({ role: 'assistant', content: '(Stopped by the user.)' })
     } else {
       console.error('[Spidy]', e)
-      const err = friendlyError(e, settings.model)
+      const err = friendlyError(e, settings.model, PROVIDERS[settings.provider].label, isLocalProvider(settings.provider))
       emit({ type: 'error', ...err })
       reply = reply || err.message
     }

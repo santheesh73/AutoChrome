@@ -1,4 +1,5 @@
 import { apiBase } from '../background/groq'
+import { speechConfig } from '../shared/providers'
 import type { Settings } from '../shared/types'
 
 /** Records from the microphone and stops by itself after a pause in speech. */
@@ -86,16 +87,18 @@ export async function startRecording(rec: Recorder, opts: Parameters<Recorder['s
   }
 }
 
-/** Speech-to-text with Groq Whisper. */
+/** Speech-to-text with Whisper (Groq, or the custom provider's own endpoint). */
 export async function transcribe(blob: Blob, settings: Settings): Promise<string> {
+  const cfg = speechConfig(settings)
+  if (!cfg) throw new Error('Voice needs a Groq key (it does the speech-to-text). Add it in Settings → Voice.')
   const form = new FormData()
   form.append('file', blob, 'speech.webm')
   form.append('model', settings.sttModel)
   form.append('response_format', 'json')
   form.append('temperature', '0')
-  const res = await fetch(`${apiBase(settings)}/audio/transcriptions`, {
+  const res = await fetch(`${apiBase({ baseUrl: cfg.baseUrl })}/audio/transcriptions`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${settings.apiKey}` },
+    headers: { Authorization: `Bearer ${cfg.key}` },
     body: form,
   })
   const body = (await res.json().catch(() => null)) as { text?: string; error?: { message?: string } } | null

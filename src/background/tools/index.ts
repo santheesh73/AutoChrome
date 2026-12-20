@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { visionModelFor } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import type { ToolDef } from '../groq'
 import * as data from './chrome-data'
@@ -33,7 +34,7 @@ const BASE_TOOLS: Tool<any>[] = [
 
 /** The tools available with these settings (the vision tool needs a vision model). */
 export function toolsFor(settings: Settings): Tool<any>[] {
-  return settings.visionModel ? [...BASE_TOOLS, lookAtScreen] : BASE_TOOLS
+  return visionModelFor(settings) ? [...BASE_TOOLS, lookAtScreen] : BASE_TOOLS
 }
 
 export const ALL_TOOLS: Tool<any>[] = [...BASE_TOOLS, lookAtScreen]

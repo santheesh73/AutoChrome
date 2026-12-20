@@ -1,8 +1,16 @@
+import { inferProvider } from './providers'
 import { DEFAULT_SETTINGS, type Memory, type Routine, type Settings } from './types'
+
+/** Fills in defaults, and works out the provider for settings saved before providers existed. */
+export function withDefaults(stored: Partial<Settings> | undefined): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...(stored ?? {}) }
+  if (!stored?.provider) s.provider = inferProvider(s.baseUrl)
+  return s
+}
 
 export async function getSettings(): Promise<Settings> {
   const stored = (await chrome.storage.local.get('settings')) as { settings?: Partial<Settings> }
-  return { ...DEFAULT_SETTINGS, ...(stored.settings ?? {}) }
+  return withDefaults(stored.settings)
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -13,7 +21,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 
 export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-    if (area === 'local' && changes.settings) cb({ ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) })
+    if (area === 'local' && changes.settings) cb(withDefaults(changes.settings.newValue as Partial<Settings>))
   }
   chrome.storage.onChanged.addListener(listener)
   return () => chrome.storage.onChanged.removeListener(listener)
