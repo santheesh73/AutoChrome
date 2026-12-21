@@ -2,6 +2,7 @@ import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../styles.css'
 import { Logo } from '../shared/Logo'
+import { initTheme } from '../shared/theme'
 
 function MicPermission() {
   const [state, setState] = useState<'idle' | 'granted' | 'denied'>('idle')
@@ -28,7 +29,7 @@ function MicPermission() {
         {state === 'granted' ? (
           <p className="mt-5 text-[14px] font-medium text-emerald-400">Microphone allowed. You can go back to Spidy.</p>
         ) : (
-          <button onClick={ask} className="mt-5 rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-white hover:bg-spidy-600">
+          <button onClick={ask} className="mt-5 rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-onaccent hover:bg-spidy-600">
             Allow microphone
           </button>
         )}
@@ -41,6 +42,8 @@ function MicPermission() {
     </div>
   )
 }
+
+initTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

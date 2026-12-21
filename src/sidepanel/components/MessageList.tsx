@@ -96,7 +96,7 @@ export function MessageList({ onSuggestion, routines, onRunRoutine }: { onSugges
 function UserBubble({ text, viaVoice }: { text: string; viaVoice?: boolean }) {
   return (
     <div className="rise flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-spidy-500 to-spidy-600 px-3.5 py-2 text-[14px] leading-snug text-white shadow-md shadow-spidy-900/40">
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-spidy-500 to-spidy-600 px-3.5 py-2 text-[14px] leading-snug text-onaccent shadow-md shadow-spidy-900/40">
         {viaVoice && <span className="mr-1.5 opacity-75" title="Spoken">🎙</span>}
         {text}
       </div>
@@ -198,7 +198,7 @@ function ConfirmCard({ part }: { part: Extract<Part, { kind: 'confirm' }> }) {
         </p>
       ) : (
         <div className="mt-2.5 flex gap-2">
-          <button onClick={() => answer(true)} className="rounded-lg bg-amber-400 px-4 py-1.5 text-[13px] font-semibold text-ink-950 shadow-sm transition-colors hover:bg-amber-300 active:scale-95">
+          <button onClick={() => answer(true)} className="rounded-lg bg-amber-400 px-4 py-1.5 text-[13px] font-semibold text-ink-950 shadow-sm transition-colors hover:bg-amber-500 active:scale-95">
             Allow
           </button>
           <button onClick={() => answer(false)} className="rounded-lg border border-white/15 px-4 py-1.5 text-[13px] font-medium text-ink-200 transition-colors hover:bg-white/8 active:scale-95">

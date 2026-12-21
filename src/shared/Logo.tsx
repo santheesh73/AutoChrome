@@ -15,8 +15,8 @@ export function Logo({ size = 24, className = '' }: { size?: number; className?:
       </g>
       <circle cx="32" cy="24" r="6.5" fill="currentColor" />
       <ellipse cx="32" cy="40" rx="9.5" ry="11.5" fill="currentColor" />
-      <circle cx="29.6" cy="23" r="1.6" fill="#0b0d12" />
-      <circle cx="34.4" cy="23" r="1.6" fill="#0b0d12" />
+      <circle cx="29.6" cy="23" r="1.6" style={{ fill: 'var(--color-ink-950)' }} />
+      <circle cx="34.4" cy="23" r="1.6" style={{ fill: 'var(--color-ink-950)' }} />
     </svg>
   )
 }

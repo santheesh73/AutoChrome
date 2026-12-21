@@ -15,9 +15,36 @@
   --color-spidy-500: #f43f5e;
   --color-spidy-600: #e11d48;
   --color-spidy-900: #3b0a18;
+  --color-onaccent: #ffffff;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+
+/* Light theme: flips the ink scale, and darkens status colours so they stay readable on white. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-white: #0f1320;
+  --color-ink-950: #f5f6fa;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f0f2f7;
+  --color-ink-800: #e5e8f0;
+  --color-ink-700: #d2d7e3;
+  --color-ink-600: #b3bacb;
+  --color-ink-500: #727c92;
+  --color-ink-400: #556077;
+  --color-ink-200: #29303f;
+  --color-ink-100: #151a28;
+  --color-spidy-400: #e11d48;
+  --color-spidy-500: #e11d48;
+  --color-spidy-600: #be123c;
+  --color-spidy-900: #ffe1e8;
+  --color-emerald-400: #047857;
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-amber-300: #92400e;
+}
+:root[data-theme='dark'] { color-scheme: dark; }
 
 html { scroll-behavior: smooth; }
 html, body, #root { height: 100%; }
@@ -35,8 +62,8 @@ body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
 .md ol { list-style: decimal; padding-left: 1.4em; }
 .md li + li { margin-top: 0.2em; }
 .md a { color: var(--color-spidy-400); text-decoration: underline; text-underline-offset: 2px; }
-.md strong { color: #fff; font-weight: 600; }
-.md h1, .md h2, .md h3 { font-weight: 600; color: #fff; }
+.md strong { color: var(--color-white); font-weight: 600; }
+.md h1, .md h2, .md h3 { font-weight: 600; color: var(--color-white); }
 .md h1 { font-size: 1.15em; } .md h2 { font-size: 1.08em; } .md h3 { font-size: 1em; }
 .md code { font-family: var(--font-mono); font-size: 0.88em; background: var(--color-ink-800); padding: 0.1em 0.35em; border-radius: 4px; }
 .md pre { background: var(--color-ink-900); border: 1px solid var(--color-ink-700); border-radius: 8px; padding: 0.7em 0.9em; overflow-x: auto; }

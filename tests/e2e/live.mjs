@@ -17,7 +17,7 @@ const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypas
 const context = await chromium.launchPersistentContext(profile, {
   channel: 'chromium',
   headless: true,
-  viewport: { width: 420, height: 820 },
+  colorScheme: 'dark', viewport: { width: 420, height: 820 },
   deviceScaleFactor: 2,
   proxy,
   args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],

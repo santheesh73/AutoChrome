@@ -133,3 +133,6 @@ Settings → Model → **Light mode** sends smaller page snapshots (30 elements 
 
 ## Website
 `site/` is a static landing page with an **Add to Chrome** button (no build step; host the folder anywhere: Vercel, Netlify, GitHub Pages). Until Spidy is published in the Chrome Web Store, the button downloads the extension and shows the install steps. After publishing, put the store address in `site/config.js` (`STORE_URL`) and the button goes straight to the store. `pnpm site` refreshes the bundled zip; `pnpm site:test` checks the page in Chrome, Firefox and mobile.
+
+## Themes
+Settings → Appearance: **System** (follows your computer), **Dark** or **Light**. It applies to the side panel and the Settings page.

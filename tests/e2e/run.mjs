@@ -22,6 +22,7 @@ const context = await chromium.launchPersistentContext(profile, {
   headless: true,
   viewport: { width: 420, height: 780 },
   deviceScaleFactor: 2,
+  colorScheme: 'dark',
   args: [
     `--disable-extensions-except=${dist}`,
     `--load-extension=${dist}`,
@@ -289,6 +290,24 @@ try {
       await options.getByLabel(/Light mode/).uncheck()
       await options.getByRole('button', { name: 'Save', exact: true }).click()
       await options.getByText('Saved. Open Spidy').waitFor({ timeout: 5000 })
+    })
+
+    await check('theme: Light and System follow Settings in the panel and Settings page', async () => {
+      await options.reload()
+      assert((await options.locator('html').getAttribute('data-theme')) === 'dark', 'should start dark')
+      await options.getByRole('radio', { name: 'Light' }).click()
+      await options.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+      await panel.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: 5000 })
+      const bg = await panel.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      assert(bg === 'rgb(245, 246, 250)', `light background was ${bg}`)
+      await panel.waitForTimeout(400)
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'panel-light.png') })
+      await options.waitForTimeout(400)
+      await options.screenshot({ path: join(shots, 'options-light.png') })
+      await options.getByRole('radio', { name: 'System' }).click()
+      await options.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+      await panel.reload()
+      assert((await panel.locator('html').getAttribute('data-theme')) === 'dark', 'System should follow the dark OS setting')
     })
 
     await check('security: refuses javascript:/data:/file: addresses', async () => {

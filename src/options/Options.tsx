@@ -7,6 +7,7 @@ import { clearAudit, getAudit, type AuditEntry } from '../shared/audit'
 import { parseSiteList, validateBaseUrl } from '../shared/security'
 import { getMemories, getRoutines, getSettings, onStorageKey, saveSettings, setMemories, setRoutines } from '../shared/settings'
 import { type Memory, type Routine, type RoutineSchedule, type Settings } from '../shared/types'
+import { applyTheme, THEMES, type Theme } from '../shared/theme'
 import { uid } from '../shared/util'
 
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; models: string[] } | { state: 'error'; message: string }
@@ -19,6 +20,7 @@ const hint = 'mt-0.5 text-[12.5px] text-ink-400'
 const NAV: { id: string; label: string; icon: string }[] = [
   { id: 'provider', label: 'AI provider', icon: 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10' },
   { id: 'voice', label: 'Voice', icon: 'M9 3h6v11H9zM5 11a7 7 0 0 0 14 0M12 18v3' },
+  { id: 'appearance', label: 'Appearance', icon: 'M12 3a9 9 0 1 0 9 9c0-.5-.4-.9-.9-.9a5 5 0 0 1-5-5c0-.5-.4-.9-.9-.9L12 3Z' },
   { id: 'abilities', label: 'Abilities', icon: 'M13 2 4 14h7l-1 8 9-12h-7l1-8Z' },
   { id: 'security', label: 'Privacy & security', icon: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z' },
   { id: 'routines', label: 'Routines', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
@@ -279,6 +281,28 @@ export function Options() {
         </select>
       </section>
 
+      <section className={card} id="appearance">
+        <h2 className={h2}>Appearance</h2>
+        <p className={hint}>Applies to the side panel and this page. “System” follows your computer's light or dark setting.</p>
+        <div className="mt-3 inline-flex rounded-xl border border-white/10 bg-ink-950 p-1" role="radiogroup" aria-label="Theme">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              role="radio"
+              aria-checked={s.theme === t.id}
+              onClick={() => {
+                setS({ ...s, theme: t.id as Theme })
+                applyTheme(t.id)
+                void saveSettings({ theme: t.id })
+              }}
+              className={`rounded-lg px-4 py-1.5 text-[13px] transition-colors ${s.theme === t.id ? 'bg-spidy-500 font-medium text-onaccent shadow' : 'text-ink-400 hover:text-white'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className={card} id="abilities">
         <h2 className={h2}>Abilities and safety</h2>
         <label className="mt-4 flex items-start gap-3">
@@ -339,7 +363,7 @@ export function Options() {
       </section>
 
       <div className="sticky bottom-4 z-10 mt-5 flex items-center gap-3 rounded-2xl border border-white/10 bg-ink-900/90 px-4 py-3 shadow-xl shadow-black/40 backdrop-blur-md">
-        <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-white shadow-md shadow-spidy-900/40 transition-all hover:bg-spidy-600 active:scale-95">
+        <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-onaccent shadow-md shadow-spidy-900/40 transition-all hover:bg-spidy-600 active:scale-95">
           Save
         </button>
         {touched && !saved && !saveError && <span className="flex items-center gap-1.5 text-[13px] text-amber-300"><span className="size-1.5 rounded-full bg-amber-300" aria-hidden="true" />Unsaved changes</span>}
@@ -475,7 +499,7 @@ function Routines() {
             )}
           </div>
           <div className="flex gap-2">
-            <button onClick={() => void saveRoutine()} className="rounded-lg bg-spidy-500 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-spidy-600">Save routine</button>
+            <button onClick={() => void saveRoutine()} className="rounded-lg bg-spidy-500 px-4 py-1.5 text-[13px] font-semibold text-onaccent hover:bg-spidy-600">Save routine</button>
             <button onClick={() => setEditing(null)} className="rounded-lg border border-ink-700 px-4 py-1.5 text-[13px] text-ink-200 hover:bg-ink-800">Cancel</button>
           </div>
         </div>

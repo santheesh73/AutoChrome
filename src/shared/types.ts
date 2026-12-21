@@ -27,6 +27,7 @@ export interface Settings {
   wakeWord: boolean
   /** Sends far less text to the model per step (smaller page snapshots, shorter history) to stay under token limits. */
   lightMode: boolean
+  theme: 'system' | 'dark' | 'light'
   /** Sites Spidy must never read or act on (one host per entry). */
   blockedSites: string[]
   /** Sites where Spidy asks before every action (on top of the built-in banking/payment list). */
@@ -50,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   realInput: false,
   wakeWord: false,
   lightMode: false,
+  theme: 'system',
   blockedSites: [],
   askSites: [],
   askOnSensitive: true,
