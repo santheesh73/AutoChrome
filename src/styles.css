@@ -20,6 +20,7 @@
 }
 
 html, body, #root { height: 100%; }
+body { background-image: radial-gradient(520px 260px at 50% -40px, color-mix(in oklab, var(--color-spidy-900) 70%, transparent), transparent); background-repeat: no-repeat; }
 body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
 ::selection { background: color-mix(in oklab, var(--color-spidy-500) 40%, transparent); }
 
@@ -46,3 +47,15 @@ body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
 @keyframes blink { 0%, 80%, 100% { opacity: 0.25 } 40% { opacity: 1 } }
 .dot { animation: blink 1.2s infinite both; }
 .dot:nth-child(2) { animation-delay: 0.15s; } .dot:nth-child(3) { animation-delay: 0.3s; }
+
+/* Gentle entrance for messages and cards */
+@keyframes rise { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+.rise { animation: rise 0.22s ease-out both; }
+
+/* Clear keyboard focus everywhere */
+:focus-visible { outline: 2px solid var(--color-spidy-400); outline-offset: 2px; border-radius: 8px; }
+textarea:focus-visible { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .dot, .animate-spin, .animate-ping { animation: none !important; }
+}

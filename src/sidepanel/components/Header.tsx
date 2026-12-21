@@ -22,13 +22,16 @@ export function Header({ model, provider, onNewChat, routines, onRunRoutine, bus
   }, [open])
 
   return (
-    <header className="flex items-center gap-2.5 border-b border-ink-800 bg-ink-900/80 px-3.5 py-2.5 backdrop-blur">
-      <div className="grid size-8 place-items-center rounded-lg bg-spidy-500/12 text-spidy-500">
+    <header className="relative z-30 flex items-center gap-2.5 border-b border-white/5 bg-ink-950/70 px-3.5 py-2.5 backdrop-blur-md">
+      <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-spidy-500/20 to-spidy-900/40 text-spidy-500 ring-1 ring-spidy-500/20">
         <Logo size={22} />
       </div>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="text-[15px] font-semibold tracking-tight text-white">Spidy</div>
-        <div className="truncate text-[11px] text-ink-400">{model ? `${provider ?? 'Groq'} · ${model}` : (provider ?? 'Groq')}</div>
+        <div className="flex items-center gap-1.5 truncate text-[11px] text-ink-400">
+          <span className="size-1.5 shrink-0 rounded-full bg-emerald-400/90" aria-hidden="true" />
+          <span className="truncate" title={model}>{model ? `${provider ?? 'Groq'} · ${model.split('/').pop()}` : (provider ?? 'Groq')}</span>
+        </div>
       </div>
       <div className="relative" ref={menu}>
         <IconButton label="Routines" onClick={() => setOpen(!open)}>
@@ -82,7 +85,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="grid size-8 place-items-center rounded-lg text-ink-400 transition-colors hover:bg-ink-800 hover:text-white"
+      className="grid size-8 place-items-center rounded-lg text-ink-400 transition-colors hover:bg-white/8 hover:text-white active:scale-95"
     >
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {children}

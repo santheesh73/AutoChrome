@@ -2,7 +2,7 @@ import type { Step } from '../../shared/types'
 
 export function StepRow({ step }: { step: Step }) {
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-ink-800 bg-ink-900 px-2.5 py-1.5 text-[12.5px]">
+    <div className="flex items-start gap-2 px-2.5 py-1.5 text-[12.5px]">
       <StatusIcon status={step.status} />
       <div className="min-w-0 flex-1">
         <div className={step.status === 'denied' ? 'text-ink-500 line-through' : 'text-ink-200'}>{step.label}</div>

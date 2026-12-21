@@ -126,14 +126,14 @@ try {
       await idle()
       assert(shop.url().includes('/results?q=laptop'), `shop is at ${shop.url()}`)
       await panel.getByText('₹54,999').waitFor({ timeout: 2000 })
-      await panel.screenshot({ path: join(shots, 'search.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'search.png') })
     })
 
     await check('asks before a risky click, and respects Deny', async () => {
       await ask('Buy the first laptop')
       await panel.getByText('Approval needed').last().waitFor({ timeout: 15000 })
       await panel.getByText('Click "Buy now" for "Laptop Alpha"').first().waitFor({ timeout: 2000 })
-      await panel.screenshot({ path: join(shots, 'approval.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'approval.png') })
       await panel.getByRole('button', { name: 'Deny' }).click()
       await panel.getByText("I didn't buy anything").waitFor({ timeout: 15000 })
       await idle()
@@ -150,7 +150,7 @@ try {
       const before = await panel.getByText('What tabs do I have open?').count()
       await panel.getByRole('button', { name: 'Talk to Spidy' }).click()
       await panel.getByText('Listening…').waitFor({ timeout: 5000 })
-      await panel.screenshot({ path: join(shots, 'voice.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'voice.png') })
       await panel.waitForTimeout(1200)
       await panel.getByRole('button', { name: 'Stop listening' }).click()
       await panel.waitForFunction((n) => document.body.innerText.split('What tabs do I have open?').length - 1 > n, before, { timeout: 10000 })
@@ -305,7 +305,7 @@ try {
       const tool = requests[requests.length - 1].messages.filter((m) => m.role === 'tool').at(-1).content
       assert(tool.includes('SECURITY WARNING'), 'no injection warning')
       assert(tool.includes('[card number removed]') && !tool.includes('4111'), 'card number reached the model')
-      await panel.screenshot({ path: join(shots, 'injection.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'injection.png') })
     })
 
     await check('security: asks before saving a memory the user never asked for, and Deny saves nothing', async () => {
@@ -325,7 +325,7 @@ try {
       await setSites({ askSites: ['127.0.0.1'], confirmRisky: false })
       await ask('Search this shop for a laptop')
       await panel.getByText(/is a sensitive site/).waitFor({ timeout: 15000 })
-      await panel.screenshot({ path: join(shots, 'sensitive.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'sensitive.png') })
       await panel.getByRole('button', { name: 'Deny' }).last().click()
       await idle()
       assert(shop.url().endsWith('/shop.html'), `shop moved to ${shop.url()}`)
@@ -404,7 +404,7 @@ try {
     await check('empty state for a new chat', async () => {
       await panel.getByRole('button', { name: 'New chat' }).click()
       await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 3000 })
-      await panel.screenshot({ path: join(shots, 'home.png') })
+      await panel.screenshot({ animations: 'disabled', path: join(shots, 'home.png') })
     })
     await check('security: "Delete everything" wipes all stored data', async () => {
       options.once('dialog', (d) => d.accept())

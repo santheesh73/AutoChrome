@@ -115,7 +115,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
   const toggleMic = () => (mic.state === 'recording' ? void finishVoice() : mic.state === 'off' ? void startVoice() : undefined)
 
   return (
-    <div className="border-t border-ink-800 bg-ink-900/60 p-3">
+    <div className="border-t border-white/5 bg-ink-950/60 p-3 pt-2.5 backdrop-blur-md">
       {mic.state !== 'off' && (
         <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-spidy-500/30 bg-spidy-900/30 px-3 py-2 text-[12.5px]" role="status">
           {mic.state === 'recording' ? (
@@ -146,7 +146,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
           <button onClick={() => setNotice('')} className="text-ink-500 hover:text-white" aria-label="Dismiss">✕</button>
         </div>
       )}
-      <div className="flex items-end gap-1.5 rounded-2xl border border-ink-700 bg-ink-850 p-1.5 pl-3.5 transition-colors focus-within:border-ink-500">
+      <div className="flex items-end gap-1.5 rounded-2xl border border-white/10 bg-ink-850/80 p-1.5 pl-3.5 shadow-inner shadow-black/20 transition-all focus-within:border-spidy-500/50 focus-within:ring-4 focus-within:ring-spidy-500/10">
         <textarea
           ref={ref}
           rows={1}
@@ -194,7 +194,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
             disabled={!text.trim()}
             title="Send"
             aria-label="Send"
-            className="grid size-9 shrink-0 place-items-center rounded-xl bg-spidy-500 text-white transition-colors hover:bg-spidy-600 disabled:bg-ink-700 disabled:text-ink-500"
+            className="grid size-9 shrink-0 place-items-center rounded-xl bg-spidy-500 text-white transition-all hover:bg-spidy-600 active:scale-95 disabled:bg-ink-700 disabled:text-ink-500"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 19V5M5 12l7-7 7 7" />
@@ -202,7 +202,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
           </button>
         )}
       </div>
-      <p className="mt-1.5 px-1 text-[11px] text-ink-500">
+      <p className="mt-1.5 px-1 text-[10.5px] tracking-wide text-ink-500">
         {wakeWord && wakeActive ? (
           <span className="text-spidy-400">● Listening for “Hey Spidy”</span>
         ) : (
