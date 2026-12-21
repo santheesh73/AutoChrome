@@ -11,10 +11,58 @@ import { uid } from '../shared/util'
 
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; models: string[] } | { state: 'error'; message: string }
 
-const input = 'w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2 text-[13px] text-ink-100 outline-none focus:border-ink-500'
-const card = 'mt-4 rounded-2xl border border-ink-800 bg-ink-900 p-5'
-const h2 = 'text-[15px] font-semibold text-white'
+const input = 'w-full rounded-lg border border-white/10 bg-ink-950 px-3 py-2 text-[13px] text-ink-100 outline-none transition-colors placeholder:text-ink-600 focus:border-spidy-500/60 focus:ring-4 focus:ring-spidy-500/10'
+const card = 'mt-5 scroll-mt-6 rounded-2xl border border-white/8 bg-white/[0.025] p-6 shadow-sm shadow-black/20'
+const h2 = 'text-[16px] font-semibold tracking-tight text-white'
 const hint = 'mt-0.5 text-[12.5px] text-ink-400'
+
+const NAV: { id: string; label: string; icon: string }[] = [
+  { id: 'provider', label: 'AI provider', icon: 'M12 2 3 7v10l9 5 9-5V7l-9-5ZM3 7l9 5 9-5M12 12v10' },
+  { id: 'voice', label: 'Voice', icon: 'M9 3h6v11H9zM5 11a7 7 0 0 0 14 0M12 18v3' },
+  { id: 'abilities', label: 'Abilities', icon: 'M13 2 4 14h7l-1 8 9-12h-7l1-8Z' },
+  { id: 'security', label: 'Privacy & security', icon: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z' },
+  { id: 'routines', label: 'Routines', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
+  { id: 'memories', label: 'Memories', icon: 'M5 4h14v16l-7-4-7 4V4Z' },
+  { id: 'activity', label: 'Activity log', icon: 'M4 6h16M4 12h16M4 18h10' },
+  { id: 'danger', label: 'Delete data', icon: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13' },
+]
+
+function SideNav() {
+  const [active, setActive] = useState('provider')
+  useEffect(() => {
+    const seen = new Map<string, boolean>()
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting)
+        const first = NAV.find((n) => seen.get(n.id))
+        if (first) setActive(first.id)
+      },
+      { rootMargin: '-10% 0px -65% 0px' },
+    )
+    for (const n of NAV) {
+      const el = document.getElementById(n.id)
+      if (el) obs.observe(el)
+    }
+    return () => obs.disconnect()
+  }, [])
+  return (
+    <nav aria-label="Settings sections" className="sticky top-0 z-20 -mx-6 mb-2 flex gap-1.5 overflow-x-auto border-b border-white/5 bg-ink-950/85 px-6 py-2.5 backdrop-blur-md lg:top-10 lg:mx-0 lg:mb-0 lg:w-52 lg:shrink-0 lg:flex-col lg:self-start lg:gap-0.5 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+      {NAV.map((n) => (
+        <a
+          key={n.id}
+          href={`#${n.id}`}
+          aria-current={active === n.id ? 'true' : undefined}
+          className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] transition-colors ${active === n.id ? 'bg-spidy-500/12 font-medium text-white' : 'text-ink-400 hover:bg-white/5 hover:text-white'}`}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`hidden lg:block ${active === n.id ? 'text-spidy-400' : ''}`} aria-hidden="true">
+            <path d={n.icon} />
+          </svg>
+          {n.label}
+        </a>
+      ))}
+    </nav>
+  )
+}
 
 export function Options() {
   const [s, setS] = useState<Settings | null>(null)
@@ -24,6 +72,7 @@ export function Options() {
   const [blockedText, setBlockedText] = useState('')
   const [askText, setAskText] = useState('')
   const [saveError, setSaveError] = useState('')
+  const [touched, setTouched] = useState(false)
 
   useEffect(() => {
     void getSettings().then((loaded) => {
@@ -48,6 +97,7 @@ export function Options() {
   const update = (patch: Partial<Settings>) => {
     setS({ ...s, ...patch })
     setSaved(false)
+    setTouched(true)
   }
   const save = async () => {
     const baseUrl = s.provider === 'custom' ? s.baseUrl.trim() : PROVIDERS[s.provider].baseUrl
@@ -63,6 +113,7 @@ export function Options() {
     setBlockedText(trimmed.blockedSites.join('\n'))
     setAskText(trimmed.askSites.join('\n'))
     setSaved(true)
+    setTouched(false)
     if (hasChatAccess(trimmed)) void runCheck(trimmed)
   }
 
@@ -82,6 +133,7 @@ export function Options() {
     })
     setCheck({ state: 'idle' })
     setSaved(false)
+    setTouched(true)
     setSaveError('')
   }
   const toggleRealInput = async (on: boolean) => {
@@ -97,18 +149,21 @@ export function Options() {
   const modelMissing = check.state === 'ok' && !chat.includes(s.model)
 
   return (
-    <div className="mx-auto max-w-xl px-6 py-10">
+    <div className="mx-auto max-w-4xl px-6 py-10">
       <div className="flex items-center gap-3">
         <div className="grid size-11 place-items-center rounded-xl bg-spidy-500/12 text-spidy-500 ring-1 ring-spidy-500/20">
           <Logo size={30} />
         </div>
         <div>
           <h1 className="text-xl font-semibold text-white">Spidy Settings</h1>
-          <p className="text-[13px] text-ink-400">Your AI agent inside Chrome, choose your AI provider below.</p>
+          <p className="text-[13px] text-ink-400">Pick an AI provider and add your key to get started.</p>
         </div>
       </div>
 
-      <section className="mt-8 rounded-2xl border border-ink-800 bg-ink-900 p-5">
+      <div className="mt-6 lg:flex lg:gap-10">
+      <SideNav />
+      <div className="min-w-0 flex-1">
+      <section className={card.replace("mt-5", "mt-0")} id="provider">
         <h2 className={h2}>AI provider</h2>
         <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="AI provider">
           {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
@@ -187,7 +242,7 @@ export function Options() {
         {modelMissing && <p className="mt-1.5 text-[12.5px] text-amber-300">"{s.model}" isn't offered for this key. Choose another model.</p>}
       </section>
 
-      <section className={card}>
+      <section className={card} id="voice">
         <h2 className={h2}>Voice</h2>
         <p className={hint}>Tap the mic in the panel or press Ctrl+Shift+U. Speech is transcribed by Whisper on Groq.</p>
         {(s.provider === 'gemini' || s.provider === 'ollama') && (
@@ -224,7 +279,7 @@ export function Options() {
         </select>
       </section>
 
-      <section className={card}>
+      <section className={card} id="abilities">
         <h2 className={h2}>Abilities and safety</h2>
         <label className="mt-4 flex items-start gap-3">
           <input type="checkbox" checked={s.confirmRisky} onChange={(e) => update({ confirmRisky: e.target.checked })} className="mt-1 size-4 accent-spidy-500" />
@@ -273,9 +328,9 @@ export function Options() {
         </label>
         <label htmlFor="blocked" className="mt-4 block text-[13px] font-medium text-white">Blocked sites</label>
         <p className={hint}>Spidy will never read or act on these (one per line, e.g. mybank.com). Subdomains are included.</p>
-        <textarea id="blocked" rows={3} value={blockedText} onChange={(e) => { setBlockedText(e.target.value); setSaved(false) }} placeholder="mybank.com" className={`${input} mt-2 resize-y font-mono`} />
+        <textarea id="blocked" rows={3} value={blockedText} onChange={(e) => { setBlockedText(e.target.value); setSaved(false); setTouched(true) }} placeholder="mybank.com" className={`${input} mt-2 resize-y font-mono`} />
         <label htmlFor="asksites" className="mt-4 block text-[13px] font-medium text-white">Always ask on these sites</label>
-        <textarea id="asksites" rows={2} value={askText} onChange={(e) => { setAskText(e.target.value); setSaved(false) }} placeholder="work-admin.example.com" className={`${input} mt-2 resize-y font-mono`} />
+        <textarea id="asksites" rows={2} value={askText} onChange={(e) => { setAskText(e.target.value); setSaved(false); setTouched(true) }} placeholder="work-admin.example.com" className={`${input} mt-2 resize-y font-mono`} />
         <ul className="mt-4 space-y-1 text-[12.5px] text-ink-400">
           <li>• Spidy never types passwords, card numbers, ID numbers or one-time codes, and removes card and ID numbers from pages before the AI sees them.</li>
           <li>• Page text is treated as untrusted. If a page tries to give the AI instructions, Spidy flags it and ignores them.</li>
@@ -283,10 +338,11 @@ export function Options() {
         </ul>
       </section>
 
-      <div className="sticky bottom-0 -mx-6 mt-5 flex items-center gap-3 border-t border-ink-800 bg-ink-950/90 px-6 py-3 backdrop-blur">
-        <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-white hover:bg-spidy-600">
+      <div className="sticky bottom-4 z-10 mt-5 flex items-center gap-3 rounded-2xl border border-white/10 bg-ink-900/90 px-4 py-3 shadow-xl shadow-black/40 backdrop-blur-md">
+        <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-white shadow-md shadow-spidy-900/40 transition-all hover:bg-spidy-600 active:scale-95">
           Save
         </button>
+        {touched && !saved && !saveError && <span className="flex items-center gap-1.5 text-[13px] text-amber-300"><span className="size-1.5 rounded-full bg-amber-300" aria-hidden="true" />Unsaved changes</span>}
         {saved && <span className="text-[13px] text-emerald-400">Saved. Open Spidy from the toolbar (Ctrl+Shift+Y).</span>}
         {saveError && <span className="text-[13px] text-red-300" role="alert">{saveError}</span>}
       </div>
@@ -295,6 +351,8 @@ export function Options() {
       <Memories />
       <ActivityLog />
       <DeleteData />
+      </div>
+      </div>
     </div>
   )
 }

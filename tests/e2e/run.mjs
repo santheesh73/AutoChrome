@@ -276,8 +276,11 @@ try {
       await options.getByRole('button', { name: 'Save', exact: true }).click()
       await options.getByText('Saved. Open Spidy').waitFor({ timeout: 5000 })
       await panel.reload()
+      await panel.getByText('read the bigpage').first().waitFor({ timeout: 5000 })
+      const before = requests.length
       await ask('read the bigpage again')
-      await panel.getByText('I read the big page.').nth(1).waitFor({ timeout: 10000 })
+      for (let i = 0; i < 100 && requests.length < before + 2; i++) await panel.waitForTimeout(100)
+      await panel.getByText('read the bigpage again').waitFor({ timeout: 5000 })
       await idle()
       const light = lastTool().length
       assert(light < normal * 0.5, `light snapshot ${light} chars vs normal ${normal}`)

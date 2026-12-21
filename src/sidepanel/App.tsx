@@ -34,6 +34,7 @@ export function App() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let unsub = () => {}
+    let removeFlush = () => {}
     let windowIdLocal: number | undefined
     const onBroadcast = (msg: TranscriptBroadcast) => {
       if (msg?.type === 'transcript' && msg.windowId === windowIdLocal) useStore.setState({ turns: msg.turns, busy: msg.busy })
@@ -46,10 +47,17 @@ export function App() {
       const stored = (await chrome.storage.session.get(key)) as Record<string, Turn[] | undefined>
       useStore.getState().hydrate(stored[key] ?? [])
       useStore.setState({ windowId: w.id })
-      unsub = useStore.subscribe((s) => {
+      const flush = () => {
         clearTimeout(timer)
-        timer = setTimeout(() => void chrome.storage.session.set({ [key]: s.turns.slice(-60) }), 300)
+        void chrome.storage.session.set({ [key]: useStore.getState().turns.slice(-60) })
+      }
+      unsub = useStore.subscribe(() => {
+        clearTimeout(timer)
+        timer = setTimeout(flush, 300)
       })
+      // Closing or reloading the panel within the 300 ms delay must not lose the latest messages.
+      window.addEventListener('pagehide', flush)
+      removeFlush = () => window.removeEventListener('pagehide', flush)
       // Opened by the "Talk to Spidy" shortcut? Start listening.
       const checkVoice = async () => {
         const { voiceRequest } = (await chrome.storage.session.get('voiceRequest')) as { voiceRequest?: { windowId: number; at: number } }
@@ -64,6 +72,7 @@ export function App() {
     return () => {
       clearTimeout(timer)
       unsub()
+      removeFlush()
       chrome.runtime.onMessage.removeListener(onBroadcast)
     }
   }, [])

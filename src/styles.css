@@ -19,6 +19,7 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
+html { scroll-behavior: smooth; }
 html, body, #root { height: 100%; }
 body { background-image: radial-gradient(520px 260px at 50% -40px, color-mix(in oklab, var(--color-spidy-900) 70%, transparent), transparent); background-repeat: no-repeat; }
 body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
@@ -57,5 +58,6 @@ body { @apply bg-ink-950 text-ink-100 antialiased; font-size: 14px; }
 textarea:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   .rise, .dot, .animate-spin, .animate-ping { animation: none !important; }
 }
