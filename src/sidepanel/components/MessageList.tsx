@@ -29,16 +29,17 @@ export function MessageList({ onSuggestion, routines, onRunRoutine }: { onSugges
     return (
       <div className="rise flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8 text-center">
         <div className="grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-spidy-500/20 to-spidy-900/40 text-spidy-500 shadow-[0_0_48px_-8px] shadow-spidy-500/40 ring-1 ring-spidy-500/25">
-          <Logo size={40} />
+          <Logo size={40} className="sway" />
         </div>
         <h1 className="mt-5 text-xl font-semibold tracking-tight text-white">Hi, I'm Spidy</h1>
         <p className="mt-1.5 max-w-64 text-[13px] leading-relaxed text-ink-400">I can read pages, search, click, type and juggle your tabs. What should I do?</p>
         <div className="mt-6 flex w-full max-w-80 flex-col gap-2">
-          {SUGGESTIONS.map((s) => (
+          {SUGGESTIONS.map((s, i) => (
             <button
               key={s.text}
               onClick={() => onSuggestion(s.text)}
-              className="group flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-left text-[13px] text-ink-200 transition-all hover:-translate-y-px hover:border-spidy-500/40 hover:bg-white/[0.06] hover:text-white"
+              style={{ animationDelay: `${80 + i * 60}ms` }}
+              className="rise-in group flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-left text-[13px] text-ink-200 transition-all hover:-translate-y-px hover:border-spidy-500/40 hover:bg-white/[0.06] hover:text-white"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-500 transition-colors group-hover:text-spidy-400" aria-hidden="true">
                 <path d={s.icon} />
@@ -109,7 +110,7 @@ function AssistantTurn({ turn, thinking }: { turn: Turn; thinking: boolean }) {
   return (
     <div className="rise flex gap-2.5">
       <div className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-spidy-500/12 text-spidy-500 ring-1 ring-spidy-500/15">
-        <Logo size={16} />
+        <Logo size={16} className={thinking ? 'sway sway-fast' : ''} />
       </div>
       <div className="min-w-0 flex-1 space-y-2">
         {groupParts(turn.parts).map((g, i) =>
@@ -185,7 +186,7 @@ function ConfirmCard({ part }: { part: Extract<Part, { kind: 'confirm' }> }) {
     send({ type: 'confirm', id: part.id, allow })
   }
   return (
-    <div className="rise rounded-xl border border-amber-400/30 bg-gradient-to-b from-amber-400/10 to-amber-400/[0.04] p-3.5 shadow-lg shadow-black/20" role="alertdialog" aria-label="Spidy needs your approval">
+    <div className={`${part.answer ? '' : 'attn'} rise rounded-xl border border-amber-400/30 bg-gradient-to-b from-amber-400/10 to-amber-400/[0.04] p-3.5 shadow-lg shadow-black/20`} role="alertdialog" aria-label="Spidy needs your approval">
       <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-amber-300">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3ZM12 10v5M12 18h.01" /></svg>
         Approval needed

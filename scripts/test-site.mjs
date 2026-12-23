@@ -49,6 +49,28 @@ await check('with a store address configured, the button links to the store', as
   assert((await p.locator('#hero-install').textContent()).includes('Add to Chrome'), 'label')
   await p.close()
 })
+await check('hero demo plays the whole flow (steps, approval, deny)', async () => {
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.waitForFunction(() => document.getElementById('demo-chat').textContent.includes('APPROVAL NEEDED'), null, { timeout: 30000 })
+  assert((await page.locator('.demo-head').boundingBox()).height < 70, 'demo header is too tall')
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: 'store/site-demo.png' })
+  await page.waitForFunction(() => document.getElementById('demo-chat').textContent.includes("didn't buy anything"), null, { timeout: 15000 })
+})
+await check('sections appear as you scroll to them', async () => {
+  await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 300) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 60)) } })
+  await page.waitForTimeout(1300)
+  const hidden = await page.evaluate(() => [...document.querySelectorAll('.reveal')].filter((n) => getComputedStyle(n).opacity !== '1').map((n) => n.outerHTML.slice(0, 80)))
+  assert(!hidden.length, `stayed hidden: ${hidden.join(' | ')}`)
+})
+await check('reduced motion: demo shows its finished state at once, nothing is hidden', async () => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' })
+  const p = await ctx.newPage(); await p.goto(url)
+  await p.waitForFunction(() => document.getElementById('demo-chat').dataset.done === '1', null, { timeout: 2000 })
+  assert(await p.evaluate(() => [...document.querySelectorAll('.reveal')].every((n) => getComputedStyle(n).opacity === '1')), 'content hidden')
+  await ctx.close()
+})
+assert(errors.length === 0, 'console errors: ' + errors.join('; '))
 await page.screenshot({ path: 'store/site-desktop.png', fullPage: true })
 
 const ff = await browser.newContext({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0' })

@@ -37,3 +37,22 @@ document.querySelectorAll('[data-copy]').forEach((b) =>
   }),
 )
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close() })
+
+// ---- Motion: scroll reveal and nav shadow ----
+document.documentElement.classList.add('js')
+const reveal = document.querySelectorAll('.section h2, .steps, .steps li, .grid article, .split > *, .narrow details, .final > *')
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target) }
+}, { threshold: 0.15 })
+reveal.forEach((n) => {
+  const i = [...n.parentElement.children].indexOf(n)
+  n.style.setProperty('--i', String(Math.min(i, 6)))
+  if (!n.classList.contains('steps')) n.classList.add('reveal')
+  // Once shown, drop the reveal styles so hover effects work without the entrance delay.
+  n.addEventListener('transitionend', (e) => { if (e.target === n && e.propertyName === 'transform' && n.classList.contains('in')) n.classList.remove('reveal') })
+  seen.observe(n)
+})
+const nav = document.querySelector('.nav')
+const onScroll = () => nav.classList.toggle('scrolled', scrollY > 10)
+addEventListener('scroll', onScroll, { passive: true })
+onScroll()

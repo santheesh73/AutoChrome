@@ -2,7 +2,7 @@ import type { Step } from '../../shared/types'
 
 export function StepRow({ step }: { step: Step }) {
   return (
-    <div className="flex items-start gap-2 px-2.5 py-1.5 text-[12.5px]">
+    <div className={`rise flex items-start gap-2 px-2.5 py-1.5 text-[12.5px] ${step.status === 'running' ? 'shimmer' : ''}`}>
       <StatusIcon status={step.status} />
       <div className="min-w-0 flex-1">
         <div className={step.status === 'denied' ? 'text-ink-500 line-through' : 'text-ink-200'}>{step.label}</div>
@@ -18,7 +18,7 @@ function StatusIcon({ status }: { status: Step['status'] }) {
   if (status === 'ok')
     return (
       <svg {...common} className={`${common.className} text-emerald-400`} aria-label="Done">
-        <path d="M5 12.5 10 17 19 7" />
+        <path className="draw" d="M5 12.5 10 17 19 7" />
       </svg>
     )
   if (status === 'denied')
@@ -30,7 +30,7 @@ function StatusIcon({ status }: { status: Step['status'] }) {
     )
   return (
     <svg {...common} className={`${common.className} text-red-400`} aria-label="Failed">
-      <path d="M6 6l12 12M18 6 6 18" />
+      <path className="draw" d="M6 6l12 12M18 6 6 18" />
     </svg>
   )
 }

@@ -22,6 +22,7 @@
 
 <main id="top">
   <section class="hero">
+    <div class="glow" aria-hidden="true"></div>
     <div class="hero-text">
       <p class="eyebrow">AI agent for your browser</p>
       <h1>Your AI agent,<br>right inside Chrome.</h1>
@@ -33,7 +34,12 @@
       <p class="note" id="install-note">Free and open source. Works in Chrome, Edge, Brave and Vivaldi.</p>
     </div>
     <div class="hero-shot">
-      <div class="frame"><div class="frame-bar"><i></i><i></i><i></i></div><img src="img/search.png" alt="Spidy's side panel finding the cheapest laptop on a shop page" width="420" height="780"></div>
+      <p class="sr-only">Animated demo: a person asks Spidy for the cheapest laptop. Spidy reads the page, searches, and answers Laptop Alpha at 54,999 rupees. When asked to buy it, Spidy asks for approval first; the person denies it and nothing is bought.</p>
+      <div class="frame demo" aria-hidden="true">
+        <div class="demo-head"><img src="img/icon.png" alt="" width="30" height="30"><div><b>Spidy</b><span><i class="dot-ok"></i>Ready</span></div></div>
+        <div class="demo-chat" id="demo-chat"></div>
+        <div class="demo-input"><span id="demo-typed"></span><i class="caret"></i><em id="demo-hint">Ask Spidy to do something…</em><b class="demo-send" id="demo-send">↑</b></div>
+      </div>
     </div>
   </section>
 
@@ -126,6 +132,7 @@
 </dialog>
 
 <script src="config.js"></script>
+<script src="demo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

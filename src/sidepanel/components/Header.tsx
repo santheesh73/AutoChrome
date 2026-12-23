@@ -29,7 +29,7 @@ export function Header({ model, provider, onNewChat, routines, onRunRoutine, bus
       <div className="min-w-0 flex-1 leading-tight">
         <div className="text-[15px] font-semibold tracking-tight text-white">Spidy</div>
         <div className="flex items-center gap-1.5 truncate text-[11px] text-ink-400">
-          <span className="size-1.5 shrink-0 rounded-full bg-emerald-400/90" aria-hidden="true" />
+          <span className={`size-1.5 shrink-0 rounded-full transition-colors ${busy ? 'pulse-ring bg-spidy-400' : 'bg-emerald-400/90'}`} aria-hidden="true" />
           <span className="truncate" title={model}>{model ? `${provider ?? 'Groq'} · ${model.split('/').pop()}` : (provider ?? 'Groq')}</span>
         </div>
       </div>
@@ -38,7 +38,7 @@ export function Header({ model, provider, onNewChat, routines, onRunRoutine, bus
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
         </IconButton>
         {open && (
-          <div className="absolute right-0 top-10 z-20 w-64 overflow-hidden rounded-xl border border-ink-700 bg-ink-850 shadow-2xl shadow-black/50" role="menu">
+          <div className="menu-in absolute right-0 top-10 z-20 w-64 overflow-hidden rounded-xl border border-ink-700 bg-ink-850 shadow-2xl shadow-black/50" role="menu">
             <div className="px-3 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-ink-500">Run a routine</div>
             {routines.length === 0 && <p className="px-3 pb-2 text-[12.5px] text-ink-400">No routines yet. Save prompts you use often and Spidy can even run them on a schedule.</p>}
             {routines.map((r) => (

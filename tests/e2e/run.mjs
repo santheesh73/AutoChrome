@@ -423,6 +423,17 @@ try {
       await options.locator('#security').screenshot({ path: join(shots, 'security.png') })
     })
 
+    await check('motion: animates normally, and stops for people who prefer reduced motion', async () => {
+      const running = () => panel.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)
+      await panel.getByRole('button', { name: 'New chat' }).click()
+      await panel.waitForTimeout(600)
+      assert((await running()) > 0, 'nothing is animating')
+      await panel.emulateMedia({ reducedMotion: 'reduce' })
+      await panel.waitForTimeout(300)
+      assert((await running()) === 0, 'still animating with reduced motion on')
+      await panel.emulateMedia({ reducedMotion: 'no-preference' })
+    })
+
     await check('empty state for a new chat', async () => {
       await panel.getByRole('button', { name: 'New chat' }).click()
       await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 3000 })
