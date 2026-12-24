@@ -103,6 +103,8 @@ export type BgToPanel =
   | { type: 'status'; text: string }
   | { type: 'error'; message: string; action?: 'open_settings' }
   | { type: 'turn_end' }
+  /** The old conversation is gone; nothing sent before this belongs to the new one. */
+  | { type: 'reset_done' }
 
 export const PORT_NAME = 'spidy'
 

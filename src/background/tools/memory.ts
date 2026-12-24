@@ -31,6 +31,11 @@ export const forget = defineTool({
   description: 'Delete remembered facts that match the given text (use when the user asks you to forget something).',
   schema: z.object({ about: z.string().min(2) }),
   label: (a) => `Forget: ${truncate(a.about, 50)}`,
+  mandatory: true,
+  confirm: (a, ctx) =>
+    /\b(forget|delete|remove|erase|clear|don'?t remember|stop remembering)\b/i.test(ctx.userText)
+      ? null
+      : `Spidy wants to delete what it remembers about "${truncate(a.about, 80)}". You did not ask it to forget anything.`,
   run: async ({ about }) => {
     const memories = await getMemories()
     const words = about.toLowerCase().split(/\s+/).filter((w) => w.length > 2)

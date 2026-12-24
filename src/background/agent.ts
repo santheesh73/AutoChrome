@@ -9,7 +9,7 @@ import { getTargetTab, normalizeUrl } from './browser'
 import { detachAll } from './debugger-input'
 import { chatStream, friendlyError, type ChatMessage, type ToolCall } from './groq'
 import { collapseOldSnapshots, repairHistory, shrinkOldToolResults, trimHistory } from './history'
-import type { PageElement } from './page-scripts'
+import type { LiveElement, PageElement } from './page-scripts'
 import { buildSystemPrompt } from './prompts'
 import { isUsersTab, toToolDefs, toolsFor, type Tool, type ToolContext } from './tools'
 import { blockedMessage, ruleFor } from './tools/tabs'
@@ -25,7 +25,14 @@ async function saveHistory(windowId: number, messages: ChatMessage[]): Promise<v
   await chrome.storage.session.set({ [historyKey(windowId)]: messages.slice(-80) })
 }
 
-export async function clearHistory(windowId: number): Promise<void> {
+/** Starts a new chat: drops the current run, if any, and forgets the conversation. */
+export async function resetChat(windowId: number): Promise<void> {
+  const run = active.get(windowId)
+  if (run) {
+    run.discarded = true
+    active.delete(windowId)
+    run.abort.abort()
+  }
   await chrome.storage.session.remove(historyKey(windowId))
 }
 
@@ -38,10 +45,14 @@ export interface RunOptions {
   routine?: string
   /** No one is watching (scheduled routine): risky actions are refused instead of asking. */
   unattended?: boolean
+  /** Called instead of finishing normally when the user started a new chat meanwhile. */
+  onDiscard?: () => void
 }
 
 interface ActiveRun {
   abort: AbortController
+  /** The user started a new chat: drop this run without saving or showing anything more. */
+  discarded?: boolean
   emit: (msg: BgToPanel) => void
 }
 
@@ -65,7 +76,12 @@ export function answerConfirm(id: string, allow: boolean): void {
 
 /** Runs the agent loop for one user message. Resolves with Spidy's final reply text. */
 export async function runAgent(opts: RunOptions): Promise<string> {
-  const { windowId, emit } = opts
+  const { windowId, emit: send } = opts
+  let run: ActiveRun | undefined
+  const emit = (msg: BgToPanel) => {
+    if (!run?.discarded) send(msg)
+  }
+  opts = { ...opts, emit }
   if (active.has(windowId)) {
     emit({ type: 'error', message: 'Spidy is still working on the last request. Press Stop first.' })
     return ''
@@ -79,7 +95,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   }
 
   const abort = new AbortController()
-  active.set(windowId, { abort, emit })
+  run = { abort, emit }
+  active.set(windowId, run)
   const tools = toolsFor(settings)
   const toolMap = new Map(tools.map((t) => [t.name, t]))
   const toolDefs = toToolDefs(tools)
@@ -102,10 +119,10 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     let finished = false
     for (let step = 0; step < settings.maxSteps; step++) {
       collapseOldSnapshots(history)
-      if (settings.lightMode) shrinkOldToolResults(history)
+      shrinkOldToolResults(history, 4, settings.lightMode ? 300 : 600)
       const messages: ChatMessage[] = [
         { role: 'system', content: await buildSystemPrompt(ctx, !!opts.unattended) },
-        ...trimHistory(history, settings.lightMode ? 8_000 : undefined),
+        ...trimHistory(history, settings.lightMode ? 8_000 : settings.provider === 'groq' ? 12_000 : undefined),
       ]
       const { content, toolCalls } = await chatStream({
         settings,
@@ -145,10 +162,11 @@ export async function runAgent(opts: RunOptions): Promise<string> {
       reply = reply || err.message
     }
   } finally {
-    await saveHistory(windowId, history).catch(() => {})
+    if (!run.discarded) await saveHistory(windowId, history).catch(() => {})
     await detachAll()
     if (ctx.background?.scratch.size) await chrome.tabs.remove([...ctx.background.scratch]).catch(() => {})
-    active.delete(windowId)
+    if (run.discarded) opts.onDiscard?.()
+    else active.delete(windowId)
     emit({ type: 'turn_end' })
   }
   return reply
@@ -189,6 +207,7 @@ async function executeTool(call: ToolCall, ctx: ToolContext, toolMap: Map<string
 
   // Look at the live element first, so the label and approval below describe what is really there.
   ctx.live = undefined
+  ctx.liveFrame = 0
   let prepareError: unknown
   if (tool.prepare && rule !== 'blocked' && !usersTab) await tool.prepare(args, ctx).catch((e) => (prepareError = e ?? new Error('Could not check the page.')))
 
@@ -219,6 +238,16 @@ async function executeTool(call: ToolCall, ctx: ToolContext, toolMap: Map<string
     record('error', message)
     return `Error: ${message}`
   }
+  // An embedded frame can belong to another site (a bank's payment form, say): its own rule counts too.
+  const live = ctx.live as LiveElement | undefined
+  const frameUrl = ctx.liveFrame ? live?.url : undefined
+  const frameRule = ruleFor(ctx, frameUrl)
+  if (frameRule === 'blocked') {
+    update({ status: 'denied', detail: 'Blocked site' })
+    record('denied', 'blocked site (embedded)')
+    return blockedMessage(hostOf(frameUrl))
+  }
+  if (frameRule === 'sensitive') siteReason = `This part of the page belongs to "${hostOf(frameUrl)}", a sensitive site. Spidy asks before every action there.`
   if (rule === 'sensitive' && ACTING_TOOLS.has(tool.name)) siteReason = `"${hostOf(target)}" is a sensitive site (banking, payments, accounts or one you chose). Spidy asks before every action there.`
 
   const reason = siteReason ?? tool.confirm?.(args, ctx)

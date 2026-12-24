@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { truncate } from '../../shared/util'
-import { defineTool, needTab } from './types'
+import { blockedTabMessage, ruleFor } from './tabs'
+import { defineTool, needTab, type ToolContext } from './types'
+
+/** Leaves out pages on sites the user blocked, and says so without naming them. */
+function hideBlocked<T extends { url?: string }>(ctx: ToolContext, items: T[]): { items: T[]; note: string } {
+  const shown = items.filter((i) => ruleFor(ctx, i.url) !== 'blocked')
+  const n = items.length - shown.length
+  return { items: shown, note: n ? `\n(${n} more on sites the user blocked: not shown)` : '' }
+}
 
 export const searchHistory = defineTool({
   name: 'search_history',
@@ -11,16 +19,17 @@ export const searchHistory = defineTool({
     max_results: z.number().int().min(1).max(50).optional(),
   }),
   label: (a) => (a.query ? `Search history: ${truncate(a.query, 40)}` : 'Recent history'),
-  run: async ({ query, days, max_results }) => {
-    const items = await chrome.history.search({
+  run: async ({ query, days, max_results }, ctx) => {
+    const found = await chrome.history.search({
       text: query,
       startTime: Date.now() - (days ?? 7) * 86_400_000,
       maxResults: max_results ?? 20,
     })
-    if (!items.length) return 'No matching pages in history.'
+    const { items, note } = hideBlocked(ctx, found)
+    if (!items.length) return 'No matching pages in history.' + note
     return items
       .map((h) => `- ${truncate(h.title || '(untitled)', 80)} — ${truncate(h.url ?? '', 100)} (last visit ${new Date(h.lastVisitTime ?? 0).toLocaleString()})`)
-      .join('\n')
+      .join('\n') + note
   },
 })
 
@@ -29,10 +38,10 @@ export const searchBookmarks = defineTool({
   description: "Search the user's bookmarks by title or URL.",
   schema: z.object({ query: z.string() }),
   label: (a) => `Search bookmarks: ${truncate(a.query, 40)}`,
-  run: async ({ query }) => {
-    const items = (await chrome.bookmarks.search(query)).filter((b) => b.url).slice(0, 30)
-    if (!items.length) return 'No matching bookmarks.'
-    return items.map((b) => `- ${truncate(b.title || '(untitled)', 80)} — ${b.url}`).join('\n')
+  run: async ({ query }, ctx) => {
+    const { items, note } = hideBlocked(ctx, (await chrome.bookmarks.search(query)).filter((b) => b.url).slice(0, 30))
+    if (!items.length) return 'No matching bookmarks.' + note
+    return items.map((b) => `- ${truncate(b.title || '(untitled)', 80)} — ${b.url}`).join('\n') + note
   },
 })
 
@@ -45,6 +54,8 @@ export const addBookmark = defineTool({
     let finalUrl = url
     let finalTitle = title
     if (!finalUrl) {
+      const blocked = await blockedTabMessage(ctx, needTab(ctx))
+      if (blocked) return blocked
       const tab = await chrome.tabs.get(needTab(ctx))
       finalUrl = tab.url
       finalTitle ??= tab.title

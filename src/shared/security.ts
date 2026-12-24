@@ -6,6 +6,9 @@
 const SENSITIVE_HOSTS: RegExp[] = [
   /(^|\.)(paypal|stripe|razorpay|paytm|phonepe|venmo|wise|coinbase|binance|revolut|zerodha|upstox|groww)\./,
   /(^|\.)(1password|lastpass|bitwarden|dashlane|keepersecurity|okta|auth0)\./,
+  // Banks and brokers whose address doesn't say "bank"
+  /(^|\.)(onlinesbi|hdfcsec|icicidirect|kotaksecurities|axisdirect|angelone|indmoney|etmoney|mobikwik|freecharge|bhimupi|chase|wellsfargo|citi|capitalone|americanexpress|discover|usaa|schwab|fidelity|vanguard|etrade|robinhood|sofi|chime|barclays|barclaycard|hsbc|lloyds|natwest|santander|halifax|monzo|starling|klarna|bbva|bnpparibas|creditagricole|societegenerale|unicredit|intesasanpaolo|commerzbank|sparkasse|abnamro|bradesco|itau|nubank|ocbc|maybank|cimb|commbank|westpac|scotiabank|cibc|kraken|bybit|okx|kucoin|metamask|remitly|westernunion|skrill|payoneer)\./,
+  /(^|\.)(sbi|sbi\.co\.in|cred\.club|sc\.com|td\.com|ing\.(com|nl|de|es|it)|nab\.com\.au|anz\.com(\.au)?|rbcroyalbank\.com|rbc\.com|bmo\.com|dbs\.com(\.sg)?|uob\.com\.sg|n26\.com|bunq\.com|pnc\.com|ally\.com|cash\.app|gemini\.com|dkb\.de)$/,
   /bank|netbanking|banking|\bcheckout\b|\bpayments?\b|^pay\./,
   /^(accounts|myaccount)\.google\.com$/,
   /^(login\.microsoftonline|login\.live|account\.microsoft)\.com$/,
@@ -36,7 +39,7 @@ export function normalizeSite(entry: string): string {
 export function hostOf(url: string | undefined): string {
   try {
     const u = new URL(url ?? '')
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/^www\./, '') : ''
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '') : ''
   } catch {
     return ''
   }

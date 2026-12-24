@@ -10,6 +10,8 @@ export interface PageElement {
   label: string
   extra: string
   inView: boolean
+  /** The embedded frame it lives in (absent for the page itself). */
+  frameId?: number
 }
 
 export interface PageSnapshot {
@@ -19,6 +21,20 @@ export interface PageSnapshot {
   hiddenCount: number
   text: string
   scroll: string
+  /** Visible embedded frames (payment forms, editors, widgets…). */
+  frames?: PageSnapshot[]
+}
+
+/** What a frame looks like from inside. Also clears element numbers left over from earlier snapshots. */
+export function probeFrame(): { url: string; width: number; height: number } {
+  const clear = (root: Document | ShadowRoot) => {
+    for (const el of Array.from(root.querySelectorAll('*'))) {
+      el.removeAttribute('data-spidy-id')
+      if (el.shadowRoot) clear(el.shadowRoot)
+    }
+  }
+  clear(document)
+  return { url: location.href, width: innerWidth, height: innerHeight }
 }
 
 /** Regex sources describing fields that hold secrets (see SECRET_FIELD). */
@@ -40,6 +56,8 @@ export interface LiveElement {
   /** Names of the submit buttons of the form it is in. */
   submitTexts: string[]
   secret: boolean
+  /** Address of the page or frame it is in. */
+  url: string
   /** Fingerprint: the action is refused if this changed since it was checked. */
   sig: string
 }
@@ -67,7 +85,7 @@ export interface ActionResult {
   y?: number
 }
 
-export function snapshotPage(maxElements: number, maxText: number, secret: SecretPatterns): PageSnapshot {
+export function snapshotPage(maxElements: number, maxText: number, secret: SecretPatterns, firstId = 1, allLinks = true): PageSnapshot {
   const isSecretField = (f: HTMLInputElement | HTMLTextAreaElement): boolean => {
     const hint = [f.name, f.id, f.getAttribute('aria-label'), f.placeholder, ...Array.from(f.labels ?? []).map((l) => l.textContent)].join(' ')
     return f.type === 'password' || new RegExp(secret.autocomplete, 'i').test(f.getAttribute('autocomplete') ?? '') || new RegExp(secret.hint, 'i').test(hint)
@@ -161,7 +179,7 @@ export function snapshotPage(maxElements: number, maxText: number, secret: Secre
   }
 
   const elements: PageElement[] = ordered.map(({ el, inView }, i) => {
-    const id = i + 1
+    const id = firstId + i
     el.setAttribute('data-spidy-id', String(id))
     const role = roleOf(el)
     const extras: string[] = []
@@ -174,7 +192,8 @@ export function snapshotPage(maxElements: number, maxText: number, secret: Secre
       const opts = Array.from(el.options).slice(0, 12).map((o) => clean(o.text, 25))
       extras.push(`selected="${clean(el.selectedOptions[0]?.text, 25)}" options=[${opts.join(' | ')}]`)
     }
-    if (el instanceof HTMLAnchorElement && el.href) {
+    // Addresses of off-screen links cost a lot of tokens; the label is enough to click them.
+    if (el instanceof HTMLAnchorElement && el.href && (allLinks || inView)) {
       try {
         const u = new URL(el.href)
         extras.push('→ ' + clean(u.origin === location.origin ? u.pathname + u.search : u.host + u.pathname, 60))
@@ -281,7 +300,7 @@ export async function performAction(req: ActionRequest, secret: SecretPatterns):
         (field ? [...texts, el.id] : texts).some(looksLikeSearch))
     const method = (isSubmit && input.getAttribute('formmethod')) || form?.getAttribute('method') || 'get'
     const live = { kind, role, texts, search, postsForm: isSubmit && method.toLowerCase() === 'post', submitTexts: tidy(submits.flatMap(namesOf)), secret: field && isSecretField(input) }
-    return { ...live, sig: JSON.stringify([el.tagName, type, live]) }
+    return { ...live, url: location.href, sig: JSON.stringify([el.tagName, type, live]) }
   }
 
   /** The focused element, looking inside open shadow roots. */
@@ -319,6 +338,15 @@ export async function performAction(req: ActionRequest, secret: SecretPatterns):
     const init = { key: req.key, bubbles: true, cancelable: true }
     const down = target.dispatchEvent(new KeyboardEvent('keydown', init))
     target.dispatchEvent(new KeyboardEvent('keyup', init))
+    if (down && req.key === 'Enter' && (target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      // As in a real browser: Enter adds a line here, it does not submit the form.
+      if (target.tagName === 'TEXTAREA') {
+        const area = target as HTMLTextAreaElement
+        area.setRangeText('\n', area.selectionStart, area.selectionEnd, 'end')
+        area.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertLineBreak' }))
+      } else document.execCommand('insertParagraph')
+      return { ok: true, message: 'Pressed Enter: it added a new line.' }
+    }
     if (down && req.key === 'Enter') {
       const form = (target as HTMLInputElement).form
       if (form) form.requestSubmit()
@@ -388,6 +416,8 @@ export async function performAction(req: ActionRequest, secret: SecretPatterns):
       const notHandled = el.dispatchEvent(new KeyboardEvent('keydown', init))
       el.dispatchEvent(new KeyboardEvent('keypress', init))
       el.dispatchEvent(new KeyboardEvent('keyup', init))
+      if (notHandled && !(el instanceof HTMLInputElement))
+        return { ok: true, message: `Typed "${text}" into [${req.id}]. Enter does not submit this box, so if it still needs sending, click its button.` }
       const form = (el as HTMLInputElement).form
       if (notHandled && form) form.requestSubmit()
       return { ok: true, message: `Typed "${text}" into [${req.id}] and pressed Enter.` }

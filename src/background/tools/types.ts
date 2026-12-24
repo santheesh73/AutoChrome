@@ -14,6 +14,10 @@ export interface ToolContext {
   elements: Map<number, PageElement>
   /** The element about to be acted on, read from the page just before the action. */
   live?: LiveElement
+  /** The frame that element is in (0 = the page itself). */
+  liveFrame?: number
+  /** The frame Spidy last typed or clicked in. */
+  lastFrame?: number
   /** Set for scheduled runs, which work in their own tabs and leave the user's alone. */
   background?: {
     /** Tabs this run opened, and may therefore act on. */

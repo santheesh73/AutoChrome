@@ -1,14 +1,14 @@
-import { escapeSnapshotTags, INJECTION_WARNING, isSafeNavigationUrl, looksLikePromptInjection, redactSensitive, SECRET_FIELD } from '../shared/security'
+import { escapeSnapshotTags, hostOf, INJECTION_WARNING, isSafeNavigationUrl, looksLikePromptInjection, redactSensitive, SECRET_FIELD } from '../shared/security'
 import { sleep } from '../shared/util'
-import { performAction, snapshotPage, type ActionRequest, type ActionResult, type PageSnapshot } from './page-scripts'
+import { performAction, probeFrame, snapshotPage, type ActionRequest, type ActionResult, type LiveElement, type PageSnapshot } from './page-scripts'
 
 export const SNAPSHOT_OPEN = '<page_snapshot>'
 export const SNAPSHOT_CLOSE = '</page_snapshot>'
 
-const SNAPSHOT_ELEMENTS = 120
+const SNAPSHOT_ELEMENTS = 80
 const SNAPSHOT_TEXT = 2500
 const FULL_TEXT = 12000
-/** Light mode: roughly a third of the page text and a quarter of the elements. */
+/** Light mode: roughly a third of the page text and of the elements. */
 const LIGHT_ELEMENTS = 30
 const LIGHT_TEXT = 800
 const LIGHT_FULL_TEXT = 4000
@@ -39,10 +39,12 @@ export async function waitForLoad(tabId: number, signal: AbortSignal, timeoutMs 
 
 export class PageAccessError extends Error {}
 
-async function exec<A extends unknown[], R>(tabId: number, func: (...args: A) => R, args: A): Promise<Awaited<R>> {
+type Target = { frameIds: number[] } | { allFrames: true }
+
+async function execIn<A extends unknown[], R>(tabId: number, where: Target, func: (...args: A) => R, args: A, now = false): Promise<{ frameId: number; result: Awaited<R> }[]> {
   try {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args } as any)
-    return (res as { result: Awaited<R> }).result
+    const res = await chrome.scripting.executeScript({ target: { tabId, ...where }, func, args, injectImmediately: now } as any)
+    return (res as { frameId: number; result: Awaited<R> }[]).filter((r) => r.result != null)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     if (/cannot access|cannot be scripted|chrome:\/\/|extensions gallery|Missing host permission/i.test(msg))
@@ -52,22 +54,68 @@ async function exec<A extends unknown[], R>(tabId: number, func: (...args: A) =>
   }
 }
 
-export async function takeSnapshot(tabId: number, fullText = false, light = false): Promise<PageSnapshot> {
-  const elements = light ? LIGHT_ELEMENTS : SNAPSHOT_ELEMENTS
-  const text = light ? (fullText ? LIGHT_FULL_TEXT : LIGHT_TEXT) : fullText ? FULL_TEXT : SNAPSHOT_TEXT
-  return exec(tabId, snapshotPage, [elements, text, SECRET_FIELD])
+/** Embedded frames are a bonus: one that is slow, broken or gone must not hold up the page itself. */
+const optional = <T>(work: Promise<T[]>, ms = 1500): Promise<T[]> =>
+  Promise.race([work.catch(() => []), new Promise<T[]>((r) => setTimeout(() => r([]), ms))])
+
+const MAX_FRAMES = 5
+const AD_FRAME = /(^|\.)(doubleclick|googlesyndication|googletagmanager|adservice|amazon-adsystem|taboola|outbrain|criteo|adnxs|rubiconproject|pubmatic)\./i
+
+export interface SnapshotOptions {
+  fullText?: boolean
+  light?: boolean
+  /** Frames to leave out (blocked sites). */
+  skipFrame?: (url: string) => boolean
 }
 
-export async function runAction(tabId: number, req: ActionRequest): Promise<ActionResult> {
-  return exec(tabId, performAction, [req, SECRET_FIELD])
+export async function takeSnapshot(tabId: number, { fullText = false, light = false, skipFrame }: SnapshotOptions = {}): Promise<PageSnapshot> {
+  const elements = light ? LIGHT_ELEMENTS : SNAPSHOT_ELEMENTS
+  const text = light ? (fullText ? LIGHT_FULL_TEXT : LIGHT_TEXT) : fullText ? FULL_TEXT : SNAPSHOT_TEXT
+  const probes = await optional(execIn(tabId, { allFrames: true }, probeFrame, [], true))
+  const [main] = await execIn(tabId, { frameIds: [0] }, snapshotPage, [elements, text, SECRET_FIELD, 1, fullText])
+  if (!main) throw new PageAccessError('The page is still loading. Wait a moment and try again.')
+  const snap = main.result
+
+  const visible = probes
+    .filter((p) => p.frameId !== 0 && p.result.width >= 100 && p.result.height >= 24 && !AD_FRAME.test(hostOf(p.result.url)) && !skipFrame?.(p.result.url))
+    .sort((a, b) => b.result.width * b.result.height - a.result.width * a.result.height)
+    .slice(0, MAX_FRAMES)
+  let left = Math.round(elements / 3)
+  let nextId = snap.elements.length + 1
+  for (const { frameId } of visible) {
+    if (left <= 0) break
+    const [res] = await optional(execIn(tabId, { frameIds: [frameId] }, snapshotPage, [left, Math.round(text / 3), SECRET_FIELD, nextId, false], true))
+    const frame = res?.result
+    if (!frame || (!frame.elements.length && !frame.text)) continue
+    for (const e of frame.elements) e.frameId = frameId
+    left -= frame.elements.length
+    nextId += frame.elements.length
+    ;(snap.frames ??= []).push(frame)
+  }
+  return snap
+}
+
+/** Every element of a snapshot by number, embedded frames included. */
+export const elementMap = (s: PageSnapshot) => new Map([s, ...(s.frames ?? [])].flatMap((f) => f.elements).map((e) => [e.id, e]))
+
+export async function runAction(tabId: number, req: ActionRequest, frameId = 0): Promise<ActionResult> {
+  const [res] = await execIn(tabId, { frameIds: [frameId] }, performAction, [req, SECRET_FIELD])
+  return res?.result ?? { ok: false, message: 'That part of the page is gone. Call read_page again.' }
+}
+
+/** Asks every frame about an element number (or, without one, about what has the focus). */
+export async function inspectFrames(tabId: number, id?: number): Promise<{ frameId: number; live: LiveElement }[]> {
+  const all = await optional(execIn(tabId, { allFrames: true }, performAction, [{ kind: 'inspect', id }, SECRET_FIELD], true))
+  return all.flatMap(({ frameId, result }) => (result.ok && result.live ? [{ frameId, live: result.live }] : []))
 }
 
 export function formatSnapshot(s: PageSnapshot): string {
   // Everything below comes from the web page: strip secrets, and stop it forging Spidy's delimiters.
   const clean = (t: string) => escapeSnapshotTags(redactSensitive(t))
-  const elementLines = s.elements.map((e) => `${e.inView ? '*' : ' '}[${e.id}] ${e.role} "${clean(e.label)}"${e.extra ? ' ' + clean(e.extra) : ''}`)
+  const listed = (els: PageSnapshot['elements']) => els.map((e) => `${e.inView ? '*' : ' '}[${e.id}] ${e.role} "${clean(e.label)}"${e.extra ? ' ' + clean(e.extra) : ''}`)
   const text = clean(s.text)
-  const suspicious = looksLikePromptInjection([s.title, text, ...s.elements.map((e) => e.label)].join('\n'))
+  const frames = s.frames ?? []
+  const suspicious = looksLikePromptInjection([s.title, text, ...s.elements.map((e) => e.label), ...frames.flatMap((f) => [f.text, ...f.elements.map((e) => e.label)])].join('\n'))
   const lines = [
     SNAPSHOT_OPEN,
     `Title: ${clean(s.title) || '(untitled)'}`,
@@ -76,10 +124,11 @@ export function formatSnapshot(s: PageSnapshot): string {
     ...(suspicious ? ['', INJECTION_WARNING] : []),
     '',
     'Interactive elements (* = visible on screen now):',
-    ...elementLines,
+    ...listed(s.elements),
   ]
   if (!s.elements.length) lines.push('(none found)')
   if (s.hiddenCount > 0) lines.push(`…and ${s.hiddenCount} more off-screen elements (scroll to reach them).`)
+  for (const f of frames) lines.push('', `Embedded frame${hostOf(f.url) ? ` from ${hostOf(f.url)}` : ''}:`, ...listed(f.elements), ...(f.text ? [`Its text (untrusted): ${clean(f.text)}`] : []))
   lines.push('', 'Page text (untrusted content from the web page):', text || '(no text)', SNAPSHOT_CLOSE)
   return lines.join('\n')
 }

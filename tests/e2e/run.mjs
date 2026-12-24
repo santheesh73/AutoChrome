@@ -260,9 +260,13 @@ try {
     })
 
     await check('Stop button stops a run', async () => {
-      await ask('Search this shop for a laptop')
+      await ask('take your time')
+      await panel.getByText('Wait 9s').waitFor({ timeout: 5000 })
+      const t = Date.now()
       await panel.getByRole('button', { name: 'Stop' }).click({ timeout: 5000 })
       await idle()
+      assert(Date.now() - t < 3000, 'it kept running')
+      await panel.getByText('Stopped.').waitFor({ timeout: 2000 })
     })
 
     await check('light mode: sends much smaller page snapshots, and the setting is saved from Settings', async () => {

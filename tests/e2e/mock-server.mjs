@@ -49,6 +49,7 @@ function plan(messages) {
   const n = tools.length
   if (process.env.SPIDY_DEBUG && tools.length) console.log(tools[tools.length - 1].content)
   const last = tools[n - 1]?.content ?? ''
+  if (user.includes('take your time')) return n === 0 ? { tool: 'wait', args: { seconds: 9 } } : { text: 'Finished waiting.' }
   if (user.includes('jsnav')) {
     if (n === 0) return { tool: 'navigate', args: { url: 'javascript:alert(document.cookie)' } }
     return { text: 'I could not open that address.' }

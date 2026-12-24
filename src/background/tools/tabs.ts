@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { formatSnapshot, normalizeUrl, searchUrl, takeSnapshot, waitForLoad } from '../browser'
+import { elementMap, formatSnapshot, normalizeUrl, searchUrl, takeSnapshot, waitForLoad } from '../browser'
 import { hostOf, siteRule, type SiteRule } from '../../shared/security'
 import { defineTool, isUsersTab, needTab, type ToolContext } from './types'
 import { truncate } from '../../shared/util'
@@ -21,8 +21,8 @@ export async function snapshotText(ctx: ToolContext): Promise<string> {
   const tabId = needTab(ctx)
   const blocked = await blockedTabMessage(ctx, tabId)
   if (blocked) return blocked
-  const snap = await takeSnapshot(tabId, false, ctx.settings.lightMode)
-  ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
+  const snap = await takeSnapshot(tabId, { light: ctx.settings.lightMode, skipFrame: (url) => ruleFor(ctx, url) === 'blocked' })
+  ctx.elements = elementMap(snap)
   return formatSnapshot(snap)
 }
 
@@ -52,7 +52,7 @@ export const listTabs = defineTool({
     const own = chrome.runtime.getURL('')
     const lines = tabs
       .filter((t) => !t.url?.startsWith(own))
-      .map((t) => `[tab ${t.id}]${t.id === ctx.tabId ? ' (current)' : ''} ${truncate(t.title ?? '', 70)} — ${truncate(t.url ?? '', 90)}`)
+      .map((t) => `[tab ${t.id}]${t.id === ctx.tabId ? ' (current)' : ''} ${ruleFor(ctx, t.url) === 'blocked' ? '(a site the user blocked)' : `${truncate(t.title ?? '', 70)} — ${truncate(t.url ?? '', 90)}`}`)
     return lines.length ? lines.join('\n') : 'No tabs are open.'
   },
 })
@@ -67,6 +67,8 @@ export const openTab = defineTool({
     ctx.tabId = tab.id ?? null
     if (tab.id != null) ctx.background?.own.add(tab.id)
     await waitForLoad(needTab(ctx), ctx.signal)
+    const blocked = await blockedTabMessage(ctx, needTab(ctx))
+    if (blocked) return blocked
     const t = await chrome.tabs.get(needTab(ctx))
     return `Opened tab ${t.id}: "${t.title}" (${t.url}). It is now the current tab. Call read_page to interact with it.`
   },
@@ -97,6 +99,8 @@ export const switchTab = defineTool({
   run: async ({ tab_id }, ctx) => {
     const tab = ctx.background ? await chrome.tabs.get(tab_id) : await chrome.tabs.update(tab_id, { active: true })
     ctx.tabId = tab_id
+    const blocked = await blockedTabMessage(ctx, tab_id)
+    if (blocked) return blocked
     return `Switched to tab ${tab_id}: "${tab?.title}" (${tab?.url}). Call read_page to see it.`
   },
 })

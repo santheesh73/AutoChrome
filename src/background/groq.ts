@@ -1,6 +1,7 @@
 import { validateBaseUrl } from '../shared/security'
 import type { Settings } from '../shared/types'
 import { sleep } from '../shared/util'
+import { cutToolResults } from './history'
 
 export interface ToolCall {
   id: string
@@ -116,6 +117,17 @@ export function isBadToolCall(_status: number, code?: string, message?: string):
   return code === 'tool_use_failed' || /tool call validation failed|failed to call a function|did not match schema/i.test(message ?? '')
 }
 
+/**
+ * How much of the text to keep when a request is too big to ever be accepted (waiting won't help), or null if it isn't.
+ * Groq says: "Limit 8000, Requested 9210". The fixed parts (prompt, tools) can't shrink, so aim well below the ratio.
+ */
+export function tooLargeShare(status: number, code?: string, message = ''): number | null {
+  const limit = Number(message.match(/\blimit:? (\d+)/i)?.[1])
+  const requested = Number(message.match(/\brequested:? (\d+)/i)?.[1])
+  if (limit && requested) return requested > limit ? Math.max(0.15, (limit / requested) * 0.6) : null
+  return status === 413 || code === 'context_length_exceeded' || /request too large|maximum context length|context_length_exceeded/i.test(message) ? 0.4 : null
+}
+
 const TOOL_RETRY_HINT: ChatMessage = {
   role: 'system',
   content: 'Your last tool call was invalid (a required argument was missing or wrong). Call the tool again with ALL required arguments filled in, exactly as its schema says.',
@@ -143,6 +155,16 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
       }),
     })
 
+    if ([400, 413, 429].includes(res.status) && attempt < MAX_RETRIES) {
+      const err = await readError(res.clone())
+      const share = tooLargeShare(res.status, err?.code, err?.message)
+      const smaller = share && cutToolResults(messages, share)
+      if (smaller && JSON.stringify(smaller).length < JSON.stringify(messages).length) {
+        opts.onStatus('That page is too long for your plan — retrying with less of it…')
+        messages = smaller
+        continue
+      }
+    }
     if (res.status === 429 && attempt < MAX_RETRIES) {
       const wait = retryAfterSeconds(res.headers.get('retry-after')) ?? 2 ** attempt * 3
       opts.onStatus(`Groq rate limit reached — retrying in ${wait}s…`)
@@ -228,6 +250,7 @@ export function friendlyError(e: unknown, model: string, who = 'the model servic
     if (e.code === 'insecure_base_url') return { message: e.message, action: 'open_settings' }
     if (e.status === 404 || e.code === 'model_not_found' || e.code === 'model_decommissioned')
       return { message: `The model "${model}" isn't available on ${who}. Pick another one in Settings.`, action: 'open_settings' }
+    if (tooLargeShare(e.status, e.code, e.message) != null) return { message: `That was too much text for "${model}" on your ${who} plan. Turn on Light mode in Settings, or start a new chat.`, action: 'open_settings' }
     if (e.status === 429) return { message: `${who} rate limit or quota reached. Wait a minute and try again, pick a lighter model, or check your plan.` }
     if (isBadToolCall(e.status, e.code, e.message))
       return { message: `"${model}" keeps producing invalid tool calls. Try again, or pick a stronger model in Settings.`, action: 'open_settings' }

@@ -20,14 +20,19 @@ const pages = {
   '/swap': html(`<button id="b" onclick="say('DID ' + this.textContent)">View details</button>`),
   '/secrets': html(`<input aria-label="CVV" value="737"><input autocomplete="one-time-code" aria-label="Code" value="884211"><label>Aadhaar number<input name="f3" value="234567890123"></label><input id="pin" value="4821"><input aria-label="City" value="Chennai"><p>Key AIzaSyA1234567890abcdefghijklmnopqrstuv</p>`),
   '/draft': html(`<textarea id="draft" aria-label="Draft"></textarea>${btn('View details')}`, 'My draft'),
-  '/private': html('<h1>PRIVATE-BODY</h1>'),
+  '/private': html('<h1>PRIVATE-BODY</h1>', 'PRIVATE-TITLE'),
+  '/inner': html(`<h2>Frame text</h2><input aria-label="Card CVV" value="737"><form onsubmit="say('SENT');return false"><input aria-label="Coupon"></form>${btn('Apply coupon')}${btn('Pay now')}`),
+  '/textarea': html(`<form onsubmit="say('SENT');return false"><textarea aria-label="Comment"></textarea><button>Go</button></form>`),
+  '/long': html(Array.from({ length: 200 }, (_, i) => `<p>Paragraph ${i} the quick brown fox jumps over the lazy dog. <a href="/article/${i}/some-long-slug-name">Article headline number ${i} about things</a></p>`).join('')),
   '/other': html('<h1>Other page</h1>', 'Other'),
 }
 
 const requests = []
 let script = []
+let scriptError = null // a scripted step that could not be worked out, reported by run()
 const server = http.createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://x').pathname
+  const { pathname: path, searchParams } = new URL(req.url, 'http://x')
+  if (path === '/outer') return res.writeHead(200, { 'content-type': 'text/html' }).end(html(`<h1>Outer</h1><iframe src="http://${searchParams.get('host')}:${port}/inner" width="380" height="300"></iframe>`))
   if (pages[path]) return res.writeHead(200, { 'content-type': 'text/html' }).end(pages[path])
   if (path !== '/v1/chat/completions') return res.writeHead(404).end()
   let raw = ''
@@ -36,7 +41,9 @@ const server = http.createServer(async (req, res) => {
   requests.push(body)
   if (!body.stream) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'seen' } }] }))
   let next = script.shift() ?? { text: 'done' }
-  if (typeof next === 'function') next = await next(body.messages.at(-1).content ?? '')
+  if (typeof next === 'function') next = await (async () => next(body.messages.at(-1).content ?? ''))().catch((e) => ((scriptError = e), { text: 'script error' }))
+  if (next.delay) await new Promise((r) => setTimeout(r, next.delay))
+  if (next.status) return res.writeHead(next.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: next.message } }))
   const delta = next.text ? { content: next.text } : { tool_calls: [{ index: 0, id: `c${requests.length}`, function: { name: next.tool, arguments: JSON.stringify(next.args ?? {}) } }] }
   res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`)
 })
@@ -93,7 +100,12 @@ try {
         cards.push(await panel.getByRole('alertdialog').last().innerText())
         await beforeAnswer?.()
         await (answer === 'allow' ? allow : deny).click()
-      } else if (requests.length > had && (await send.isVisible())) return cards
+      } else if (requests.length > had && (await send.isVisible())) {
+        const e = scriptError
+        scriptError = null
+        if (e) throw e
+        return cards
+      }
     }
     throw new Error('the run did not finish')
   }
@@ -185,6 +197,87 @@ try {
     await web.bringToFront()
     await run([{ tool: 'look_at_screen', args: { question: 'what is here?' } }])
     assert(photos() === 1, `the vision tool no longer works: ${lastTool().slice(0, 120)}`)
+  })
+
+  await check('embedded frames: readable and clickable, with the same approvals and secrecy', async () => {
+    const frame = () => web.frames().find((f) => f.url().includes('/inner'))
+    const said = () => frame().locator('#s').textContent()
+    const open = async (host = 'widget.test') => { await web.goto(`${base}/outer?host=${host}`); await frame().waitForLoadState() }
+    await open()
+    assert(!(await run([read, on('Apply coupon', 'click')])).length && (await said()) === 'HIT', 'a harmless click in the frame failed')
+    assert(!JSON.stringify(requests.at(-1)).includes('737'), 'a CVV inside the frame was sent')
+    await open()
+    assert((await run([read, on('Pay now', 'click')])).length === 1 && !(await said()), 'Pay now in the frame was not held back')
+    const cards = await run([read, on('Coupon', 'type_text', { text: 'SAVE10' }), { tool: 'press_key', args: { key: 'Enter' } }])
+    assert((await frame().getByLabel('Coupon').inputValue()) === 'SAVE10', 'typing in the frame failed')
+    assert(cards.length === 1 && !(await said()), 'Enter in the frame was not held back')
+    await open('netbanking.test')
+    assert((await run([read, on('Apply coupon', 'click')])).length === 1, "a bank's frame should ask before every action")
+    await open('private.test')
+    await run([read])
+    assert(!lastTool().includes('Frame text') && lastTool().includes('Outer'), 'a blocked site was read through a frame')
+  })
+  await check('Enter in a multi-line box adds a line instead of submitting', async () => {
+    await web.goto(`${base}/textarea`)
+    await run([read, on('Comment', 'type_text', { text: 'one' }), { tool: 'press_key', args: { key: 'Enter' } }], { answer: 'allow' })
+    assert(!(await status()), 'the form was submitted')
+    assert((await web.getByLabel('Comment').inputValue()) === 'one\n', JSON.stringify(await web.getByLabel('Comment').inputValue()))
+    await run([read, on('Comment', 'type_text', { text: 'two', submit: true })], { answer: 'allow' })
+    assert(!(await status()), 'type_text submitted the form')
+  })
+  await check('titles and addresses of blocked sites stay hidden', async () => {
+    await web.goto(`http://private.test:${port}/private`)
+    const from = requests.length
+    await run([{ tool: 'list_tabs' }, (tabs) => ({ tool: 'switch_tab', args: { tab_id: Number(tabs.match(/\[tab (\d+)\][^\n]*blocked/)[1]) } }), { tool: 'search_history', args: { query: '' } }, { tool: 'add_bookmark' }, { tool: 'open_tab', args: { url: `${base}/other` } }])
+    const seen = JSON.stringify(requests.slice(from))
+    assert(!seen.includes('PRIVATE-TITLE') && !seen.includes('/private'), 'it leaked')
+    assert(seen.includes('sites the user blocked'), 'the user should learn that something was hidden')
+    await context.pages().at(-1).close()
+  })
+  await check('forgetting needs approval unless you asked for it', async () => {
+    const facts = () => options.evaluate(async () => (await chrome.storage.local.get('memories')).memories.length)
+    await options.evaluate(() => chrome.storage.local.set({ memories: [{ id: 'a', text: 'My name is Asha', createdAt: 1 }] }))
+    const step = { tool: 'forget', args: { about: 'name' } }
+    assert((await run([step], { text: 'summarise this' })).length === 1 && (await facts()) === 1, 'it was forgotten')
+    assert(!(await run([step], { text: 'forget my name' })).length && (await facts()) === 0, 'a direct request should just work')
+  })
+  for (const [when, slow] of [
+    ['the AI is answering', { text: 'LATE ANSWER', delay: 1200 }],
+    ['a tool is running', { tool: 'wait', args: { seconds: 6 } }],
+  ])
+    await check(`New chat while ${when} really starts fresh`, async () => {
+      await run([{ text: 'FIRST ANSWER' }], { text: 'old question' })
+      script = [slow, { text: 'LATE ANSWER' }]
+      await box.fill('slow question')
+      await box.press('Enter')
+      await panel.getByRole('button', { name: 'Stop' }).waitFor()
+      await panel.waitForTimeout(500)
+      await panel.getByRole('button', { name: 'New chat' }).click()
+      await panel.waitForTimeout(1400)
+      const left = await panel.innerText('body')
+      assert(!/old question|slow question|LATE|Stopped/.test(left), `still shown: ${left.slice(0, 200)}`)
+      await run([{ text: 'fresh answer' }], { text: 'new question' })
+      const sent = requests.at(-1).messages.filter((m) => m.role !== 'system').map((m) => m.content)
+      assert(sent.length === 1 && sent[0] === 'new question', JSON.stringify(sent))
+      assert((await panel.innerText('body')).includes('fresh answer'), 'the new chat got no answer')
+    })
+  await check('tables in replies are shown as tables', async () => {
+    await run([{ text: '| Laptop | Price |\n|---|---|\n| Alpha | ₹54,999 |\n| Beta | ₹61,499 |' }])
+    assert((await panel.locator('.md table').last().locator('td').count()) === 4, 'no table')
+    assert((await panel.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'the panel scrolls sideways')
+  })
+  await check('long pages stay small, and shrink by themselves when the plan refuses them', async () => {
+    await panel.getByRole('button', { name: 'New chat' }).click()
+    await web.goto(`${base}/long`)
+    await run([read])
+    const size = JSON.stringify(requests.at(-1)).length
+    console.log(`    one long page: ${size} characters (was 23,489)`)
+    assert(size < 17000, `${size} characters`)
+    const from = requests.length
+    await run([{ tool: 'read_page', args: { full_text: true } }, { status: 413, message: 'Request too large (TPM): Limit 8000, Requested 12000' }, { text: 'summary' }])
+    const [, big, small] = requests.slice(from).map((r) => JSON.stringify(r).length)
+    assert(small < big * 0.8, `${big} then ${small}`)
+    assert((await panel.innerText('body')).includes('summary'), 'the run did not recover')
   })
 
   // ----- Scheduled routines -----

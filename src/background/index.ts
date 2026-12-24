@@ -1,5 +1,5 @@
 import { PORT_NAME, type PanelToBg } from '../shared/types'
-import { answerConfirm, clearHistory, runAgent, stopRun } from './agent'
+import { answerConfirm, resetChat, runAgent, stopRun } from './agent'
 import { initRoutines } from './routines'
 
 // Settings and the API key are only for Spidy's own pages, never for content scripts or web pages.
@@ -49,8 +49,8 @@ chrome.runtime.onConnect.addListener((port) => {
         answerConfirm(msg.id, msg.allow)
         break
       case 'reset':
-        stopRun(msg.windowId)
-        void clearHistory(msg.windowId)
+        void resetChat(msg.windowId)
+        emit({ type: 'reset_done' })
         break
     }
   })

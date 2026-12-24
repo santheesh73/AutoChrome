@@ -41,7 +41,10 @@ export const ALL_TOOLS: Tool<any>[] = [...BASE_TOOLS, lookAtScreen]
 
 export function toToolDefs(tools: Tool<any>[]): ToolDef[] {
   return tools.map((t) => {
-    const { $schema: _ignored, ...parameters } = z.toJSONSchema(t.schema) as Record<string, unknown>
+    // Drop schema boilerplate that costs tokens on every step and tells the model nothing.
+    const { $schema: _ignored, ...parameters } = JSON.parse(
+      JSON.stringify(z.toJSONSchema(t.schema), (k, v) => (k === 'additionalProperties' || Math.abs(v) === Number.MAX_SAFE_INTEGER ? undefined : v)),
+    ) as Record<string, unknown>
     return { type: 'function', function: { name: t.name, description: t.description, parameters } }
   })
 }

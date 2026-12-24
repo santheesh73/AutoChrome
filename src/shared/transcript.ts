@@ -31,6 +31,8 @@ export function reduceTurns(turns: Turn[], msg: BgToPanel): Turn[] {
   switch (msg.type) {
     case 'turn_start':
       return [...turns, { id: uid(), role: 'assistant', parts: [], routine: msg.routine, viaVoice: msg.viaVoice }]
+    case 'reset_done':
+      return turns
     case 'turn_end':
       return withLastAssistant(turns, (t) => ({
         ...t,

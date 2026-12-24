@@ -26,6 +26,15 @@ export function shrinkOldToolResults(messages: ChatMessage[], keepRecent = 4, ma
   }
 }
 
+/** Cuts every long tool result to the given share of its length, for models or plans that take less text at once. */
+export function cutToolResults(messages: ChatMessage[], share: number): ChatMessage[] {
+  return messages.map((m) => {
+    if (m.role !== 'tool' || m.content.length < 1000) return m
+    const kept = m.content.slice(0, Math.max(600, Math.floor(m.content.length * share)))
+    return { ...m, content: `${kept}\n…(cut to fit the model's limit)${m.content.includes(SNAPSHOT_CLOSE) ? `\n${SNAPSHOT_CLOSE}` : ''}` }
+  })
+}
+
 /** Keeps the most recent turns within a character budget, cutting only at user-message boundaries. */
 export function trimHistory(messages: ChatMessage[], maxChars = 24_000): ChatMessage[] {
   let total = 0

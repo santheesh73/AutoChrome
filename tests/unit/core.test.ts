@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeUrl, SNAPSHOT_CLOSE, SNAPSHOT_OPEN } from '../../src/background/browser'
 import { parseSSE, type ChatMessage } from '../../src/background/groq'
-import { collapseOldSnapshots, repairHistory, trimHistory } from '../../src/background/history'
+import { cutToolResults, collapseOldSnapshots, repairHistory, trimHistory } from '../../src/background/history'
 import { clickRisk, enterRisk, riskyLabel } from '../../src/background/tools/safety'
 import type { LiveElement } from '../../src/background/page-scripts'
+import { tooLargeShare } from '../../src/background/groq'
 
 describe('normalizeUrl', () => {
   it('keeps full URLs', () => expect(normalizeUrl('https://a.com/x')).toBe('https://a.com/x'))
@@ -40,7 +41,7 @@ describe('riskyLabel', () => {
 })
 
 describe('risk of the live element', () => {
-  const live = (p: Partial<LiveElement>): LiveElement => ({ kind: 'button', role: '', texts: [], search: false, postsForm: false, submitTexts: [], secret: false, sig: '', ...p })
+  const live = (p: Partial<LiveElement>): LiveElement => ({ kind: 'button', role: '', texts: [], search: false, postsForm: false, submitTexts: [], secret: false, url: '', sig: '', ...p })
   it('checks every name an element carries', () => expect(clickRisk(live({ texts: ['View details', 'Buy now'] }))).toContain('Buy'))
   it('asks about unnamed buttons and forms that send data', () => {
     expect(clickRisk(live({}))).toContain('no readable name')
@@ -109,5 +110,22 @@ describe('parseSSE', () => {
     const out = []
     for await (const chunk of parseSSE(stream)) out.push(chunk)
     expect(out).toEqual([{ a: 1 }, { a: 2 }])
+  })
+})
+
+describe('requests that are too big', () => {
+  it('tells "too big" apart from "too fast"', () => {
+    expect(tooLargeShare(429, 'rate_limit_exceeded', 'tokens per minute (TPM): Limit 8000, Used 2753, Requested 5468.')).toBeNull()
+    expect(tooLargeShare(413, 'rate_limit_exceeded', 'Request too large (TPM): Limit 8000, Requested 16000')).toBeCloseTo(0.3)
+    expect(tooLargeShare(400, 'context_length_exceeded', '')).toBe(0.4)
+    expect(tooLargeShare(400, undefined, 'bad request')).toBeNull()
+  })
+  it('cuts long tool results but keeps the snapshot closed and the rest whole', () => {
+    const msgs: ChatMessage[] = [{ role: 'user', content: 'u'.repeat(5000) }, tool('a', `${SNAPSHOT_OPEN}${'x'.repeat(9000)}${SNAPSHOT_CLOSE}`), tool('b', 'short')]
+    const out = cutToolResults(msgs, 0.3)
+    expect(out[0]).toBe(msgs[0])
+    expect(out[2]).toBe(msgs[2])
+    expect(out[1].content!.length).toBeLessThan(3000)
+    expect(out[1].content!.endsWith(SNAPSHOT_CLOSE)).toBe(true)
   })
 })

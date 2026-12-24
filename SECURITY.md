@@ -25,8 +25,10 @@ Spidy has no server and no analytics.
 - Approval cards before buying, paying, sending, posting, deleting, submitting. Buttons are judged by what they say on the live page at that moment, not by an older snapshot, and the action is dropped if the element changes while the card is open.
 - Pressing Enter needs approval too, except in search boxes, because it can send a message or a form. So do buttons with no readable name and buttons that post a form.
 - Sensitive sites (banking, payments, password managers, account pages, government) need approval for **every** click or keystroke, even if risky-action prompts are off. You can add your own sites.
-- A blocked-sites list: Spidy will not read or act on them, including after redirects, and will not take screenshots of them. (Their page titles and addresses can still show up when Spidy lists your tabs or searches your history.)
+- A blocked-sites list: Spidy will not read or act on them, including after redirects, and will not take screenshots of them. Their titles and addresses are left out of tab lists, history and bookmark results. A blocked site embedded in another page is skipped too. (A page on another site that mentions or links to a blocked one can still be read.)
 - Scheduled routines run unattended and **refuse** anything that would need approval. They work in their own background tabs and never change a tab you have open.
+- Embedded frames follow the same rules as the page, including the rules for the site the frame comes from.
+- Spidy deletes a memory without asking only when you told it to forget something.
 - Step limit and a Stop button on every run.
 
 **Against leaking secrets**

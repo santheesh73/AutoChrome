@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { Logo } from '../../shared/Logo'
 import { send } from '../connection'
 import type { Routine } from '../../shared/types'
@@ -162,6 +163,7 @@ function PartView({ part }: { part: Part }) {
       return part.text.trim() ? (
         <div className="md text-[14px] text-ink-100">
           <Markdown
+            remarkPlugins={[remarkGfm]}
             // Images are dropped: a hijacked reply could smuggle your data out in an image URL.
             disallowedElements={['img']}
             urlTransform={(url) => (/^(https?:|mailto:)/i.test(url) ? url : '')}

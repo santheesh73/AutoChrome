@@ -14,6 +14,13 @@ describe('site rules', () => {
     expect(siteRule('https://secure.mybank.com/x', cfg)).toBe('blocked')
     expect(siteRule('https://notmybank.com/', cfg)).not.toBe('blocked')
   })
+  it('knows major banks and brokers, without catching lookalikes', () => {
+    for (const h of ['onlinesbi.sbi', 'retail.onlinesbi.sbi', 'sbi.co.in', 'chase.com', 'secure.wellsfargo.com', 'citi.com', 'hsbc.co.in', 'barclays.co.uk', 'monzo.com', 'robinhood.com', 'cred.club', 'gemini.com', 'td.com'])
+      expect(siteRule(`https://${h}/`, cfg), h).toBe('sensitive')
+    for (const h of ['gemini.google.com', 'std.com', 'purchase.com', 'github.com', 'amazon.in', 'discovery.com', 'booking.com'])
+      expect(siteRule(`https://${h}/`, cfg), h).toBe('ok')
+  })
+  it('is not fooled by a trailing dot', () => expect(siteRule('https://mybank.com./x', cfg)).toBe('blocked'))
   it('asks on built-in sensitive sites and custom ones', () => {
     for (const u of ['https://www.paypal.com/', 'https://netbanking.hdfcbank.com/', 'https://accounts.google.com/signin', 'https://incometax.gov.in/', 'https://vault.bitwarden.com/', 'https://admin.example.org/'])
       expect(siteRule(u, cfg), u).toBe('sensitive')

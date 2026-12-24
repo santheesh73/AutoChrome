@@ -75,7 +75,9 @@ async function runNow(routine: Routine): Promise<void> {
   let busy = true
   let timer: ReturnType<typeof setTimeout> | undefined
 
+  let discarded = false
   const publish = () => {
+    if (discarded) return
     const msg: TranscriptBroadcast = { type: 'transcript', windowId, turns, busy }
     chrome.runtime.sendMessage(msg).catch(() => {})
     void chrome.storage.session.set({ [key]: turns.slice(-60) })
@@ -87,12 +89,12 @@ async function runNow(routine: Routine): Promise<void> {
     timer = setTimeout(publish, msg.type === 'delta' ? 150 : 0)
   }
 
-  const reply = await runAgent({ text: routine.prompt, windowId, emit, routine: routine.name, unattended: true })
+  const reply = await runAgent({ text: routine.prompt, windowId, emit, routine: routine.name, unattended: true, onDiscard: () => (discarded = true) })
   clearTimeout(timer)
   publish()
   const routines = await getRoutines()
   await setRoutines(routines.map((r) => (r.id === routine.id ? { ...r, lastRun: Date.now() } : r)))
-  notify(routine, plainText(reply) || 'Done.')
+  if (!discarded) notify(routine, plainText(reply) || 'Done.')
 }
 
 function notify(routine: Routine, message: string): void {

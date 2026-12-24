@@ -114,7 +114,7 @@ The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, appr
 
 ## Notes
 
-- Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically.
+- Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically, and sends less of a page when it is too long for the plan.
 - Not yet done: Chrome Web Store packaging.
 
 ## Providers
@@ -126,7 +126,7 @@ The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, appr
 | Custom | usually | Any OpenAI-compatible `https://` address. |
 
 ## Light mode
-Settings → Model → **Light mode** sends smaller page snapshots (30 elements and ~800 characters instead of 120 and ~2,500), shortens older tool results and keeps a shorter history and fewer memories in the prompt. Use it when you hit rate limits such as Groq's free tier. Spidy may miss things lower on a long page; ask it to read the whole page for long articles.
+Settings → Model → **Light mode** sends smaller page snapshots (30 elements and ~800 characters instead of 80 and ~2,500), shortens older tool results and keeps a shorter history and fewer memories in the prompt. Use it when you hit rate limits such as Groq's free tier. Spidy may miss things lower on a long page; ask it to read the whole page for long articles.
 
 ## Chrome Web Store
 `pnpm webstore` builds and checks `spidy-webstore.zip`. Listing text, privacy policy, permission reasons, screenshots and submission steps are in `store/` (start with `store/SUBMIT.md`). Regenerate the screenshots with `node scripts/store-assets.mjs`.

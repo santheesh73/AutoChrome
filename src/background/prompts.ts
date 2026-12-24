@@ -2,6 +2,7 @@ import { visionModelFor } from '../shared/providers'
 import { getMemories } from '../shared/settings'
 import { truncate } from '../shared/util'
 import type { ToolContext } from './tools'
+import { ruleFor } from './tools/tabs'
 
 export async function buildSystemPrompt(ctx: ToolContext, unattended = false): Promise<string> {
   const memories = await getMemories()
@@ -16,7 +17,7 @@ export async function buildSystemPrompt(ctx: ToolContext, unattended = false): P
 Current date and time: ${now.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })}
 
 ## Browser right now
-Current tab: ${current ? `[tab ${current.id}] "${truncate(current.title ?? '', 80)}" — ${current.url}` : 'none (no web page open)'}
+Current tab: ${current && ruleFor(ctx, current.url) === 'blocked' ? `[tab ${current.id}] a site the user blocked: do not read or act on it` : current ? `[tab ${current.id}] "${truncate(current.title ?? '', 80)}" — ${current.url}` : 'none (no web page open)'}
 Open tabs in this window: ${webTabs.length} (call list_tabs for details)
 
 ## What you remember about the user
@@ -32,6 +33,8 @@ ${unattended ? '\n## Unattended run\nThis is a scheduled routine and the user is
 - If the request is ambiguous or needs information only the user has, ask a short question instead of guessing.
 - Answer simple questions and small talk directly, without tools.
 - For the user's own past browsing use search_history; for saved pages use search_bookmarks.${visionModelFor(ctx.settings) ? '\n- If the page text is not enough (images, charts, canvas), use look_at_screen.' : ''}
+
+- Elements listed under an embedded frame work like any others.
 
 ## Safety rules
 - Never type passwords, card numbers, CVV codes, bank details or government ID numbers. Ask the user to do that step themselves.

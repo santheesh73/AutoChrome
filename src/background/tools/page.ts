@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { formatSnapshot, runAction, takeSnapshot, waitForLoad } from '../browser'
+import { elementMap, formatSnapshot, inspectFrames, runAction, takeSnapshot, waitForLoad } from '../browser'
 import { hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
 import type { ActionRequest, ActionResult } from '../page-scripts'
 import { clickRisk, enterRisk } from './safety'
-import { blockedTabMessage, snapshotText } from './tabs'
+import { blockedTabMessage, ruleFor, snapshotText } from './tabs'
 import { defineTool, needTab, type ToolContext } from './types'
 import { sleep, truncate } from '../../shared/util'
 
@@ -18,13 +18,27 @@ const named = (ctx: ToolContext, id: number) => {
 /** Reads the target from the live page, so labels and approvals never rely on an old snapshot. */
 async function inspect(ctx: ToolContext, id?: number): Promise<void> {
   ctx.live = undefined
-  const res = await runAction(needTab(ctx), { kind: 'inspect', id })
-  if (!res.ok || !res.live) return // the element is gone: the action itself reports that
-  ctx.live = res.live
+  const tabId = needTab(ctx)
+  const cached = id == null ? 0 : ctx.elements.get(id) && (ctx.elements.get(id)!.frameId ?? 0)
+  if (cached != null) {
+    const res = await runAction(tabId, { kind: 'inspect', id }, cached)
+    ctx.live = res.ok ? res.live : undefined
+    ctx.liveFrame = cached
+  }
+  // Not known (Spidy was restarted), or the focus is inside a frame: ask all of them.
+  if (cached == null || ctx.live?.kind === 'frame') {
+    const hits = (await inspectFrames(tabId, id)).filter((h) => id != null || (h.frameId !== 0 && h.live.kind !== 'none' && h.live.kind !== 'frame'))
+    const hit = hits.length === 1 ? hits[0] : id == null ? hits.find((h) => h.frameId === ctx.lastFrame) : undefined
+    if (hit) {
+      ctx.live = hit.live
+      ctx.liveFrame = hit.frameId
+    }
+  }
+  if (!ctx.live) return // the element is gone: the action itself reports that
   if (id == null) return
   const known = ctx.elements.get(id)
-  const same = known && res.live.texts.some((t) => t.startsWith(known.label.replace(/…$/, '')))
-  if (!same && res.live.texts.length) ctx.elements.set(id, { id, role: known?.role ?? res.live.role, label: res.live.texts[0], extra: '', inView: true })
+  const same = known && ctx.live!.texts.some((t) => t.startsWith(known.label.replace(/…$/, '')))
+  if (!same && ctx.live.texts.length) ctx.elements.set(id, { id, role: known?.role ?? ctx.live.role, label: ctx.live.texts[0], extra: '', inView: true, frameId: ctx.liveFrame || undefined })
 }
 
 const ENTER = /^(enter|return|numpadenter|\r|\n|\r\n)$/i
@@ -35,7 +49,10 @@ async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   const tabId = needTab(ctx)
   const tabsBefore = await chrome.tabs.query({ windowId: ctx.windowId })
   const before = new Set(tabsBefore.map((t) => t.id))
-  const result = ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req) : await runAction(tabId, req)
+  const frame = (req.kind === 'scroll' ? req.id != null && ctx.elements.get(req.id)?.frameId : ctx.liveFrame) || 0
+  // Real input needs screen coordinates, which aren't known inside an embedded frame.
+  const result = !frame && ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req) : await runAction(tabId, req, frame)
+  ctx.lastFrame = frame
   if (!result.ok) return `Failed: ${result.message}`
 
   await sleep(400, ctx.signal)
@@ -82,14 +99,14 @@ async function realAction(tabId: number, req: ActionRequest): Promise<ActionResu
 export const readPage = defineTool({
   name: 'read_page',
   description:
-    'Read the current page: returns its title, URL, numbered interactive elements and visible text. Call this before clicking or typing. Set full_text to true to get much more of the page text (for summarising long articles).',
+    'Read the current page: returns its title, URL, numbered interactive elements and visible text. Call this before clicking or typing. Set full_text to true for much more text and the address of every link (long articles, lists of links).',
   schema: z.object({ full_text: z.boolean().optional().describe('Return up to ~12k characters of page text') }),
   label: (a) => (a.full_text ? 'Read the whole page' : 'Read page'),
   run: async ({ full_text }, ctx) => {
     const blocked = await blockedTabMessage(ctx, needTab(ctx))
     if (blocked) return blocked
-    const snap = await takeSnapshot(needTab(ctx), !!full_text, ctx.settings.lightMode)
-    ctx.elements = new Map(snap.elements.map((e) => [e.id, e]))
+    const snap = await takeSnapshot(needTab(ctx), { fullText: !!full_text, light: ctx.settings.lightMode, skipFrame: (url) => ruleFor(ctx, url) === 'blocked' })
+    ctx.elements = elementMap(snap)
     return formatSnapshot(snap)
   },
 })
@@ -125,7 +142,8 @@ export const selectOption = defineTool({
   description: 'Choose an option in a dropdown (<select>) by its number, matching the option text or value.',
   schema: z.object({ element_id: z.number().int(), value: z.string() }),
   label: (a, ctx) => `Select "${truncate(a.value, 30)}" in ${named(ctx, a.element_id)}`,
-  run: async ({ element_id, value }, ctx) => act(ctx, { kind: 'select', id: element_id, value }),
+  prepare: (a, ctx) => inspect(ctx, a.element_id),
+  run: async ({ element_id, value }, ctx) => act(ctx, { kind: 'select', id: element_id, value, expect: ctx.live?.sig ?? '' }),
 })
 
 export const scroll = defineTool({
