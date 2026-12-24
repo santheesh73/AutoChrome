@@ -11,7 +11,7 @@ import { chatStream, friendlyError, type ChatMessage, type ToolCall } from './gr
 import { collapseOldSnapshots, repairHistory, shrinkOldToolResults, trimHistory } from './history'
 import type { PageElement } from './page-scripts'
 import { buildSystemPrompt } from './prompts'
-import { toToolDefs, toolsFor, type Tool, type ToolContext } from './tools'
+import { isUsersTab, toToolDefs, toolsFor, type Tool, type ToolContext } from './tools'
 import { blockedMessage, ruleFor } from './tools/tabs'
 
 const historyKey = (windowId: number) => `history:${windowId}`
@@ -94,6 +94,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
     settings,
     userText: opts.text,
     elements: (tab?.id != null && elementCache.get(tab.id)) || new Map(),
+    background: opts.unattended ? { own: new Set(), scratch: new Set() } : undefined,
   }
   let reply = ''
 
@@ -146,6 +147,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
   } finally {
     await saveHistory(windowId, history).catch(() => {})
     await detachAll()
+    if (ctx.background?.scratch.size) await chrome.tabs.remove([...ctx.background.scratch]).catch(() => {})
     active.delete(windowId)
     emit({ type: 'turn_end' })
   }
@@ -154,6 +156,8 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
 const NAV_TOOLS = new Set(['navigate', 'open_tab'])
 const ACTING_TOOLS = new Set(['click', 'type_text', 'select_option', 'press_key'])
+/** Tools that change the current tab: a scheduled run may not use them on a tab the user opened. */
+const TAB_CHANGING_TOOLS = new Set([...ACTING_TOOLS, 'scroll', 'go_back', 'reload'])
 
 function safeUrl(raw: string): string | undefined {
   try {
@@ -178,25 +182,42 @@ async function executeTool(call: ToolCall, ctx: ToolContext, toolMap: Map<string
   if (!parsed.success) return `Error: invalid arguments — ${z.prettifyError(parsed.error)}`
   const args = parsed.data
 
+  const tabUrl = async () => (ctx.tabId != null ? (await chrome.tabs.get(ctx.tabId).catch(() => null))?.url : undefined)
+  const target = NAV_TOOLS.has(tool.name) ? safeUrl(String((args as { url?: string }).url ?? '')) : ACTING_TOOLS.has(tool.name) ? await tabUrl() : undefined
+  const rule = ruleFor(ctx, target)
+  const usersTab = TAB_CHANGING_TOOLS.has(tool.name) && isUsersTab(ctx)
+
+  // Look at the live element first, so the label and approval below describe what is really there.
+  ctx.live = undefined
+  let prepareError: unknown
+  if (tool.prepare && rule !== 'blocked' && !usersTab) await tool.prepare(args, ctx).catch((e) => (prepareError = e ?? new Error('Could not check the page.')))
+
   const step: Step = { id: call.id || uid(), tool: tool.name, label: tool.label(args, ctx), status: 'running' }
   const update = (patch: Partial<Step>) => {
     Object.assign(step, patch)
     emit({ type: 'step', step: { ...step } })
   }
   update({})
-
-  const tabUrl = async () => (ctx.tabId != null ? (await chrome.tabs.get(ctx.tabId).catch(() => null))?.url : undefined)
   const record = (status: Step['status'], note?: string) =>
     void tabUrl().then((url) => appendAudit({ t: Date.now(), tool: tool.name, label: step.label, host: hostOf(url), status, note }).catch(() => {}))
 
   // Site rules: never touch blocked sites; ask before acting on sensitive ones.
   let siteReason: string | null = null
-  const target = NAV_TOOLS.has(tool.name) ? safeUrl(String((args as { url?: string }).url ?? '')) : ACTING_TOOLS.has(tool.name) ? await tabUrl() : undefined
-  const rule = ruleFor(ctx, target)
   if (rule === 'blocked') {
     update({ status: 'denied', detail: 'Blocked site' })
     record('denied', 'blocked site')
     return blockedMessage(hostOf(target))
+  }
+  if (usersTab) {
+    update({ status: 'denied', detail: 'Routines never change a tab you have open' })
+    record('denied', "user's own tab (unattended)")
+    return 'REFUSED: this tab belongs to the user, and a scheduled routine must not change it. To work on this page, load its address with navigate: it opens in a separate background tab.'
+  }
+  if (prepareError) {
+    const message = prepareError instanceof Error ? prepareError.message : String(prepareError)
+    update({ status: 'error', detail: message })
+    record('error', message)
+    return `Error: ${message}`
   }
   if (rule === 'sensitive' && ACTING_TOOLS.has(tool.name)) siteReason = `"${hostOf(target)}" is a sensitive site (banking, payments, accounts or one you chose). Spidy asks before every action there.`
 

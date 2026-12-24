@@ -46,4 +46,5 @@ export function toToolDefs(tools: Tool<any>[]): ToolDef[] {
   })
 }
 
+export { isUsersTab } from './types'
 export type { Tool, ToolContext } from './types'

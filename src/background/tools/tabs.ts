@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { formatSnapshot, normalizeUrl, searchUrl, takeSnapshot, waitForLoad } from '../browser'
 import { hostOf, siteRule, type SiteRule } from '../../shared/security'
-import { defineTool, needTab, type ToolContext } from './types'
+import { defineTool, isUsersTab, needTab, type ToolContext } from './types'
 import { truncate } from '../../shared/util'
 
 export const blockedMessage = (host: string) =>
@@ -27,11 +27,16 @@ export async function snapshotText(ctx: ToolContext): Promise<string> {
 }
 
 async function goTo(ctx: ToolContext, url: string): Promise<string> {
-  if (ctx.tabId == null) {
-    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url, active: true })
+  if (ctx.tabId == null || isUsersTab(ctx)) {
+    // Scheduled runs never navigate a tab the user has open: they load the page in a background tab.
+    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url, active: !ctx.background })
     ctx.tabId = tab.id ?? null
+    if (tab.id != null) {
+      ctx.background?.own.add(tab.id)
+      ctx.background?.scratch.add(tab.id)
+    }
   } else {
-    await chrome.tabs.update(ctx.tabId, { url, active: true })
+    await chrome.tabs.update(ctx.tabId, ctx.background ? { url } : { url, active: true })
   }
   await waitForLoad(needTab(ctx), ctx.signal)
   return snapshotText(ctx)
@@ -58,8 +63,9 @@ export const openTab = defineTool({
   schema: z.object({ url: z.string().describe('URL, domain, or search text') }),
   label: (a) => `Open new tab: ${truncate(a.url, 50)}`,
   run: async ({ url }, ctx) => {
-    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url: normalizeUrl(url), active: true })
+    const tab = await chrome.tabs.create({ windowId: ctx.windowId, url: normalizeUrl(url), active: !ctx.background })
     ctx.tabId = tab.id ?? null
+    if (tab.id != null) ctx.background?.own.add(tab.id)
     await waitForLoad(needTab(ctx), ctx.signal)
     const t = await chrome.tabs.get(needTab(ctx))
     return `Opened tab ${t.id}: "${t.title}" (${t.url}). It is now the current tab. Call read_page to interact with it.`
@@ -73,6 +79,7 @@ export const closeTabs = defineTool({
   label: (a) => `Close ${a.tab_ids.length} tab${a.tab_ids.length > 1 ? 's' : ''}`,
   confirm: (a) => (a.tab_ids.length >= 4 ? `Close ${a.tab_ids.length} tabs at once` : null),
   run: async ({ tab_ids }, ctx) => {
+    if (tab_ids.some((id) => isUsersTab(ctx, id))) return 'Refused: a scheduled routine may only close tabs it opened itself.'
     await chrome.tabs.remove(tab_ids)
     if (ctx.tabId != null && tab_ids.includes(ctx.tabId)) {
       const [active] = await chrome.tabs.query({ windowId: ctx.windowId, active: true })
@@ -88,7 +95,7 @@ export const switchTab = defineTool({
   schema: z.object({ tab_id: z.number().int() }),
   label: (a) => `Switch to tab ${a.tab_id}`,
   run: async ({ tab_id }, ctx) => {
-    const tab = await chrome.tabs.update(tab_id, { active: true })
+    const tab = ctx.background ? await chrome.tabs.get(tab_id) : await chrome.tabs.update(tab_id, { active: true })
     ctx.tabId = tab_id
     return `Switched to tab ${tab_id}: "${tab?.title}" (${tab?.url}). Call read_page to see it.`
   },

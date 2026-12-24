@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { visionModelFor } from '../../shared/providers'
 import { apiBase, authHeaders, GroqError } from '../groq'
 import { truncate } from '../../shared/util'
+import { blockedTabMessage } from './tabs'
 import { defineTool, needTab } from './types'
 
 /** Lets the agent "see" the visible part of the page with an image-capable Groq model. */
@@ -12,9 +13,19 @@ export const lookAtScreen = defineTool({
   schema: z.object({ question: z.string().describe('What to look for or describe') }),
   label: (a) => `Look at the screen: ${truncate(a.question, 40)}`,
   run: async ({ question }, ctx) => {
-    const tab = await chrome.tabs.get(needTab(ctx))
-    if (!tab.active) await chrome.tabs.update(tab.id!, { active: true })
+    const tabId = needTab(ctx)
+    const before = await blockedTabMessage(ctx, tabId)
+    if (before) return before
+    const tab = await chrome.tabs.get(tabId)
+    if (!tab.active) {
+      if (ctx.background) return 'Failed: a scheduled routine works in a background tab, which cannot be photographed. Use read_page instead.'
+      await chrome.tabs.update(tabId, { active: true })
+    }
     const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 })
+    // Chrome photographs whatever is in front, so make sure that is still the tab that was checked.
+    const after = await blockedTabMessage(ctx, tabId)
+    if (after) return after
+    if (!(await chrome.tabs.get(tabId)).active) return 'Failed: another tab came to the front, so the screenshot was thrown away. Try again.'
     const res = await fetch(`${apiBase(ctx.settings)}/chat/completions`, {
       method: 'POST',
       signal: ctx.signal,

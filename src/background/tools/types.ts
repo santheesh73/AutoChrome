@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Settings } from '../../shared/types'
-import type { PageElement } from '../page-scripts'
+import type { LiveElement, PageElement } from '../page-scripts'
 
 export interface ToolContext {
   windowId: number
@@ -12,12 +12,26 @@ export interface ToolContext {
   userText: string
   /** Elements from the latest snapshot, by id — used for step labels and safety checks. */
   elements: Map<number, PageElement>
+  /** The element about to be acted on, read from the page just before the action. */
+  live?: LiveElement
+  /** Set for scheduled runs, which work in their own tabs and leave the user's alone. */
+  background?: {
+    /** Tabs this run opened, and may therefore act on. */
+    own: Set<number>
+    /** The ones to close when the run ends. */
+    scratch: Set<number>
+  }
 }
+
+/** True when a scheduled run is looking at a tab the user opened: it may read it, not change it. */
+export const isUsersTab = (ctx: ToolContext, tabId = ctx.tabId) => !!ctx.background && tabId != null && !ctx.background.own.has(tabId)
 
 export interface Tool<S extends z.ZodObject = z.ZodObject> {
   name: string
   description: string
   schema: S
+  /** Looks at the target on the live page before the label and approval are worked out. */
+  prepare?: (args: z.infer<S>, ctx: ToolContext) => Promise<void>
   /** Short human-readable label for the step log, e.g. 'Click "Search"'. */
   label: (args: z.infer<S>, ctx: ToolContext) => string
   /** Ask even when "Ask before risky actions" is off (for actions a web page could trick Spidy into). */

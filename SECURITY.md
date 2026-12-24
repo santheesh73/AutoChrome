@@ -22,15 +22,16 @@ Spidy has no server and no analytics.
 - Chat replies cannot render images or non-web links, and the extension CSP blocks remote images, so a hijacked reply can't leak data through an image URL.
 
 **Against costly or irreversible actions**
-- Approval cards before buying, paying, sending, posting, deleting, submitting.
+- Approval cards before buying, paying, sending, posting, deleting, submitting. Buttons are judged by what they say on the live page at that moment, not by an older snapshot, and the action is dropped if the element changes while the card is open.
+- Pressing Enter needs approval too, except in search boxes, because it can send a message or a form. So do buttons with no readable name and buttons that post a form.
 - Sensitive sites (banking, payments, password managers, account pages, government) need approval for **every** click or keystroke, even if risky-action prompts are off. You can add your own sites.
-- A blocked-sites list: Spidy will not read or act on them, including after redirects.
-- Scheduled routines run unattended and **refuse** anything that would need approval.
+- A blocked-sites list: Spidy will not read or act on them, including after redirects, and will not take screenshots of them. (Their page titles and addresses can still show up when Spidy lists your tabs or searches your history.)
+- Scheduled routines run unattended and **refuse** anything that would need approval. They work in their own background tabs and never change a tab you have open.
 - Step limit and a Stop button on every run.
 
 **Against leaking secrets**
 - Spidy never types into password, card, CVV, ID-number, PIN, one-time-code or similar fields.
-- Password field values are never sent to the model; card/ID numbers in page text are redacted.
+- Values already in password, card, CVV, ID-number, PIN and one-time-code fields are never sent to the model; card numbers, ID numbers and common API keys in page text are redacted. Screenshots (only taken if you choose a vision model) are not redacted.
 - The API key only travels to the configured https address; an insecure address is refused.
 
 **Platform hardening**
@@ -38,10 +39,10 @@ Spidy has no server and no analytics.
 - Strict extension CSP: no inline/remote scripts, no `<base>`, no form hijacking, network only over https or localhost.
 - Only Spidy's own pages can talk to the agent; no external messaging.
 - "Real input" (Chrome debugger) is an optional permission, off by default.
-- An activity log shows everything Spidy did. Dependencies are audited (`pnpm audit` is clean).
+- An activity log shows everything Spidy did. Dependencies are checked with `pnpm audit`.
 
 ## What this does not protect against
-- A page can still influence the AI in subtle ways. Detection is heuristic. Approvals on risky and sensitive actions are the real safety net, so don't switch them off on sites you don't trust.
+- A page can still influence the AI in subtle ways. Detection is heuristic. Risky buttons are recognised by their wording in English and a number of other languages, so unusual wording can be missed. Approvals on risky and sensitive actions are the real safety net, so don't switch them off on sites you don't trust.
 - The extension needs access to all websites to work. Don't use it with a Chrome profile that holds accounts you wouldn't trust an assistant with.
 - Anyone with access to your unlocked computer can read the key from the browser profile. Revoke it at console.groq.com/keys or aistudio.google.com/apikey if the computer is lost.
 - Chrome's wake-word recognition is Google's service, not Spidy's.

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { normalizeUrl, SNAPSHOT_CLOSE, SNAPSHOT_OPEN } from '../../src/background/browser'
 import { parseSSE, type ChatMessage } from '../../src/background/groq'
 import { collapseOldSnapshots, repairHistory, trimHistory } from '../../src/background/history'
-import { riskyLabel } from '../../src/background/tools/safety'
+import { clickRisk, enterRisk, riskyLabel } from '../../src/background/tools/safety'
+import type { LiveElement } from '../../src/background/page-scripts'
 
 describe('normalizeUrl', () => {
   it('keeps full URLs', () => expect(normalizeUrl('https://a.com/x')).toBe('https://a.com/x'))
@@ -22,11 +23,37 @@ describe('riskyLabel', () => {
     expect(riskyLabel('Send')).toBe('Send')
     expect(riskyLabel('Delete conversation')).toBe('Delete')
   })
+  it('flags other wordings and languages', () => {
+    for (const t of ['Confirm', 'Place your order', 'Proceed', 'Transfer funds', 'Erase account', 'Empty trash', 'Accept offer', 'Apply now', 'Confirm booking', '1-Click order', 'खरीदें', 'भुगतान करें', 'அனுப்பு', 'Comprar ahora', 'Jetzt kaufen', 'Löschen', '购买', '送信'])
+      expect(riskyLabel(t), t).not.toBeNull()
+  })
+  it('does not nag about everyday buttons', () => {
+    for (const t of ['Accept all', 'Accept cookies', 'Accept all cookies', 'Apply filters', 'Add to cart', 'View details', 'Next', 'Sign in', 'Order history', 'Order confirmation', 'Continue reading', 'Show more', 'Play', 'Download PDF', 'Read reviews'])
+      expect(riskyLabel(t), t).toBeNull()
+  })
   it('ignores harmless ones', () => {
     expect(riskyLabel('Search')).toBeNull()
     expect(riskyLabel('Next page')).toBeNull()
     expect(riskyLabel('Sender info')).toBeNull()
     expect(riskyLabel(undefined)).toBeNull()
+  })
+})
+
+describe('risk of the live element', () => {
+  const live = (p: Partial<LiveElement>): LiveElement => ({ kind: 'button', role: '', texts: [], search: false, postsForm: false, submitTexts: [], secret: false, sig: '', ...p })
+  it('checks every name an element carries', () => expect(clickRisk(live({ texts: ['View details', 'Buy now'] }))).toContain('Buy'))
+  it('asks about unnamed buttons and forms that send data', () => {
+    expect(clickRisk(live({}))).toContain('no readable name')
+    expect(clickRisk(live({ texts: ['Go'], postsForm: true }))).toContain('submits a form')
+    expect(clickRisk(live({ texts: ['Go'], postsForm: true, search: true }))).toBeNull()
+    expect(clickRisk(live({ kind: 'link', texts: ['About us'] }))).toBeNull()
+  })
+  it('lets Enter through only for searching', () => {
+    expect(enterRisk(live({ kind: 'field', texts: ['Message'] }))).toContain('send or submit')
+    expect(enterRisk(live({ kind: 'field', search: true, submitTexts: ['Search'] }))).toBeNull()
+    expect(enterRisk(live({ kind: 'field', search: true, submitTexts: ['Send'] }))).toContain('Send')
+    expect(enterRisk(live({ kind: 'frame' }))).toContain('frame')
+    expect(enterRisk(live({ kind: 'none' }))).toBeNull()
   })
 })
 

@@ -1,7 +1,7 @@
 {
   "name": "spidy",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
+    "e2e:safety": "node tests/e2e/safety.mjs",
     "zip": "pnpm build && rm -f spidy-extension.zip && cd dist && zip -qr ../spidy-extension.zip .",
     "webstore": "pnpm build && rm -f spidy-webstore.zip && cd dist && zip -qr -X ../spidy-webstore.zip . -x '*.map' && cd .. && node scripts/check-store-zip.mjs",
     "site": "pnpm zip && cp spidy-extension.zip site/download/spidy-extension.zip",

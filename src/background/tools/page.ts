@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { formatSnapshot, runAction, takeSnapshot, waitForLoad } from '../browser'
 import { hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
 import type { ActionRequest, ActionResult } from '../page-scripts'
-import { riskyLabel } from './safety'
+import { clickRisk, enterRisk } from './safety'
 import { blockedTabMessage, snapshotText } from './tabs'
 import { defineTool, needTab, type ToolContext } from './types'
 import { sleep, truncate } from '../../shared/util'
@@ -15,10 +15,26 @@ const named = (ctx: ToolContext, id: number) => {
   return `"${truncate(e.label, 40)}"${owner ? ` for "${truncate(owner, 30)}"` : ''}`
 }
 
+/** Reads the target from the live page, so labels and approvals never rely on an old snapshot. */
+async function inspect(ctx: ToolContext, id?: number): Promise<void> {
+  ctx.live = undefined
+  const res = await runAction(needTab(ctx), { kind: 'inspect', id })
+  if (!res.ok || !res.live) return // the element is gone: the action itself reports that
+  ctx.live = res.live
+  if (id == null) return
+  const known = ctx.elements.get(id)
+  const same = known && res.live.texts.some((t) => t.startsWith(known.label.replace(/…$/, '')))
+  if (!same && res.live.texts.length) ctx.elements.set(id, { id, role: known?.role ?? res.live.role, label: res.live.texts[0], extra: '', inView: true })
+}
+
+const ENTER = /^(enter|return|numpadenter|\r|\n|\r\n)$/i
+const keyName = (key: string) => (ENTER.test(key) ? 'Enter' : key)
+
 /** Runs an in-page action, follows a new tab if one opens, waits for loading, and returns a fresh snapshot. */
 async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   const tabId = needTab(ctx)
-  const before = new Set((await chrome.tabs.query({ windowId: ctx.windowId })).map((t) => t.id))
+  const tabsBefore = await chrome.tabs.query({ windowId: ctx.windowId })
+  const before = new Set(tabsBefore.map((t) => t.id))
   const result = ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req) : await runAction(tabId, req)
   if (!result.ok) return `Failed: ${result.message}`
 
@@ -27,7 +43,12 @@ async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   const opened = (await chrome.tabs.query({ windowId: ctx.windowId })).find((t) => !before.has(t.id) && t.openerTabId === tabId)
   if (opened?.id != null) {
     ctx.tabId = opened.id
-    await chrome.tabs.update(opened.id, { active: true })
+    if (ctx.background) {
+      ctx.background.own.add(opened.id)
+      ctx.background.scratch.add(opened.id)
+      const front = tabsBefore.find((t) => t.active)?.id
+      if (opened.active && front != null) await chrome.tabs.update(front, { active: true })
+    } else await chrome.tabs.update(opened.id, { active: true })
     note = `\nThat opened a new tab (tab ${opened.id}); Spidy switched to it.`
   }
   await waitForLoad(needTab(ctx), ctx.signal)
@@ -37,19 +58,21 @@ async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
 /** Same actions, but with trusted mouse/keyboard events from the Chrome debugger. */
 async function realAction(tabId: number, req: ActionRequest): Promise<ActionResult> {
   if (req.kind === 'click') {
-    const at = await runAction(tabId, { kind: 'locate', id: req.id })
+    const at = await runAction(tabId, { kind: 'locate', id: req.id, expect: req.expect })
     if (!at.ok || at.x == null || at.y == null) return at
     await realClick(tabId, at.x, at.y)
     return { ok: true, message: `Clicked [${req.id}].` }
   }
   if (req.kind === 'type') {
-    const at = await runAction(tabId, { kind: 'prepare_type', id: req.id, clear: req.clear })
+    const at = await runAction(tabId, { kind: 'prepare_type', id: req.id, clear: req.clear, expect: req.expect })
     if (!at.ok) return at
     await realInsertText(tabId, req.text ?? '')
     if (req.submit) await realKey(tabId, 'Enter')
     return { ok: true, message: `Typed "${req.text}" into [${req.id}]${req.submit ? ' and pressed Enter' : ''}.` }
   }
   if (req.kind === 'key' && req.key) {
+    const at = await runAction(tabId, { kind: 'inspect', expect: req.expect })
+    if (!at.ok) return at
     await realKey(tabId, req.key)
     return { ok: true, message: `Pressed ${req.key}.` }
   }
@@ -76,11 +99,9 @@ export const click = defineTool({
   description: 'Click an element by its number from the latest page snapshot.',
   schema: z.object({ element_id: z.number().int() }),
   label: (a, ctx) => `Click ${named(ctx, a.element_id)}`,
-  confirm: (a, ctx) => {
-    const word = riskyLabel(el(ctx, a.element_id)?.label)
-    return word ? `This looks like a "${word}" action, which may be hard to undo.` : null
-  },
-  run: async ({ element_id }, ctx) => act(ctx, { kind: 'click', id: element_id }),
+  prepare: (a, ctx) => inspect(ctx, a.element_id),
+  confirm: (_a, ctx) => (ctx.live ? clickRisk(ctx.live) : null),
+  run: async ({ element_id }, ctx) => act(ctx, { kind: 'click', id: element_id, expect: ctx.live?.sig ?? '' }),
 })
 
 export const typeText = defineTool({
@@ -94,7 +115,9 @@ export const typeText = defineTool({
     clear: z.boolean().optional(),
   }),
   label: (a, ctx) => `Type "${truncate(a.text, 30)}" into ${named(ctx, a.element_id)}${a.submit ? ' + Enter' : ''}`,
-  run: async ({ element_id, text, submit, clear }, ctx) => act(ctx, { kind: 'type', id: element_id, text, submit, clear }),
+  prepare: (a, ctx) => inspect(ctx, a.element_id),
+  confirm: (a, ctx) => (a.submit && ctx.live && !ctx.live.secret ? enterRisk(ctx.live) : null),
+  run: async ({ element_id, text, submit, clear }, ctx) => act(ctx, { kind: 'type', id: element_id, text, submit, clear, expect: ctx.live?.sig ?? '' }),
 })
 
 export const selectOption = defineTool({
@@ -120,8 +143,17 @@ export const pressKey = defineTool({
   name: 'press_key',
   description: 'Press a key on the focused element, e.g. Enter, Escape, Tab, ArrowDown.',
   schema: z.object({ key: z.string() }),
-  label: (a) => `Press ${a.key}`,
-  run: async ({ key }, ctx) => act(ctx, { kind: 'key', key }),
+  label: (a, ctx) => `Press ${keyName(a.key)}${ctx.live?.texts[0] ? ` in "${truncate(ctx.live.texts[0], 40)}"` : ''}`,
+  prepare: (_a, ctx) => inspect(ctx),
+  confirm: (a, ctx) => {
+    if (!ctx.live) return null
+    if (keyName(a.key) === 'Enter') return enterRisk(ctx.live)
+    return /^( |space|spacebar)$/i.test(a.key) && ctx.live.kind !== 'field' ? clickRisk(ctx.live) : null
+  },
+  run: async ({ key }, ctx) => {
+    if (ctx.live?.secret && key.length === 1) return 'Failed: BLOCKED: this is a password, payment, ID or one-time-code field. Spidy never types these.'
+    return act(ctx, { kind: 'key', key: keyName(key), expect: ctx.live?.sig ?? '' })
+  },
 })
 
 export const wait = defineTool({

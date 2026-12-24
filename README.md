@@ -103,7 +103,7 @@ pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright 
 - **Voice:** tap the mic (or **Ctrl+Shift+U**). Spidy records, stops after a pause, transcribes with Groq Whisper and answers; replies are read aloud when you spoke (configurable). Chrome asks for mic access once, in a small tab.
 - **Wake word:** turn on "Hey Spidy" in Settings → Voice. While the side panel is open Spidy listens for its name (Chrome's built-in speech recognition), chimes, and then listens for your request — or acts at once on "Hey Spidy, what tabs do I have open?". It can't work with the panel closed, because Chrome won't let an extension open the panel by voice.
 - **Memories:** "remember I'm Asha and I prefer Amazon.in". Manage them in Settings. Passwords and card numbers are refused.
-- **Routines:** save prompts under Settings → Routines. Run them from the ⚡ menu, or schedule them (daily / every N minutes). Scheduled runs happen in the background, post a notification when done, and skip anything needing approval.
+- **Routines:** save prompts under Settings → Routines. Run them from the ⚡ menu, or schedule them (daily / every N minutes). Scheduled runs happen in the background, post a notification when done, and skip anything needing approval. They use their own background tabs, so the page you are on is left alone.
 - **Real input (optional):** Settings → "Real mouse and keyboard input" uses `chrome.debugger` for sites that ignore synthetic events. Chrome shows a debugging bar while it works.
 - Works inside open shadow DOM (web components).
 

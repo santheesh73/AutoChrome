@@ -21,8 +21,33 @@ export interface PageSnapshot {
   scroll: string
 }
 
+/** Regex sources describing fields that hold secrets (see SECRET_FIELD). */
+export interface SecretPatterns {
+  autocomplete: string
+  hint: string
+}
+
+/** What an element says and does at this moment, read straight from the page just before acting on it. */
+export interface LiveElement {
+  kind: 'field' | 'button' | 'link' | 'frame' | 'other' | 'none'
+  role: string
+  /** Every name the element carries: visible text, aria-label, tooltip, image alt… */
+  texts: string[]
+  /** Belongs to searching rather than sending. */
+  search: boolean
+  /** Clicking it submits a form that sends data (method="post"). */
+  postsForm: boolean
+  /** Names of the submit buttons of the form it is in. */
+  submitTexts: string[]
+  secret: boolean
+  /** Fingerprint: the action is refused if this changed since it was checked. */
+  sig: string
+}
+
 export interface ActionRequest {
-  kind: 'click' | 'type' | 'select' | 'scroll' | 'key' | 'locate' | 'prepare_type'
+  kind: 'click' | 'type' | 'select' | 'scroll' | 'key' | 'locate' | 'prepare_type' | 'inspect'
+  /** Fingerprint from 'inspect'. */
+  expect?: string
   id?: number
   text?: string
   submit?: boolean
@@ -35,12 +60,19 @@ export interface ActionRequest {
 export interface ActionResult {
   ok: boolean
   message: string
+  /** For 'inspect'. */
+  live?: LiveElement
   /** For 'locate' / 'prepare_type': the element's centre in viewport coordinates. */
   x?: number
   y?: number
 }
 
-export function snapshotPage(maxElements: number, maxText: number): PageSnapshot {
+export function snapshotPage(maxElements: number, maxText: number, secret: SecretPatterns): PageSnapshot {
+  const isSecretField = (f: HTMLInputElement | HTMLTextAreaElement): boolean => {
+    const hint = [f.name, f.id, f.getAttribute('aria-label'), f.placeholder, ...Array.from(f.labels ?? []).map((l) => l.textContent)].join(' ')
+    return f.type === 'password' || new RegExp(secret.autocomplete, 'i').test(f.getAttribute('autocomplete') ?? '') || new RegExp(secret.hint, 'i').test(hint)
+  }
+
   const SELECTOR = [
     'a[href]', 'button', 'input:not([type=hidden])', 'textarea', 'select', 'summary',
     '[role=button]', '[role=link]', '[role=checkbox]', '[role=radio]', '[role=tab]', '[role=menuitem]',
@@ -118,6 +150,7 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
       if (t.trim()) return t
     }
     const field = el as HTMLInputElement
+    if (el instanceof HTMLInputElement && /^(submit|button|reset)$/.test(el.type) && el.value) return el.value
     if (field.labels && field.labels.length) return field.labels[0].innerText
     const text = el.innerText
     if (text && text.trim()) return text
@@ -134,7 +167,7 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
     const extras: string[] = []
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) extras.push(el.checked ? 'checked' : 'unchecked')
-      else if (el.type === 'password') extras.push(el.value ? 'value=(hidden)' : 'empty')
+      else if (isSecretField(el)) extras.push(el.value ? 'value=(hidden)' : 'empty')
       else if (role.startsWith('textbox')) extras.push(`value="${clean(el.value, 40)}"`)
     }
     if (el instanceof HTMLSelectElement) {
@@ -195,7 +228,7 @@ export function snapshotPage(maxElements: number, maxText: number): PageSnapshot
   }
 }
 
-export async function performAction(req: ActionRequest): Promise<ActionResult> {
+export async function performAction(req: ActionRequest, secret: SecretPatterns): Promise<ActionResult> {
   const find = (): HTMLElement | null => {
     if (req.id == null) return null
     const sel = `[data-spidy-id="${req.id}"]`
@@ -213,14 +246,58 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
     return search(document)
   }
 
-  const isSecretField = (input: HTMLInputElement): boolean => {
-    const ac = (input.getAttribute('autocomplete') ?? '').toLowerCase()
-    const hint = `${input.name ?? ''} ${input.id ?? ''} ${input.getAttribute('aria-label') ?? ''} ${input.placeholder ?? ''}`.toLowerCase()
-    return (
-      input.type === 'password' ||
-      /cc-|current-password|new-password|one-time-code/.test(ac) ||
-      /card.?(number|no)|cvv|cvc|security.?code|passw|\botp\b|one.?time|\bpin\b|\bssn\b|aadhaar|aadhar|pan.?(card|number)|routing.?number|account.?number|\biban\b|secret|api.?key/.test(hint)
-    )
+  const isSecretField = (f: HTMLInputElement): boolean => {
+    const hint = [f.name, f.id, f.getAttribute('aria-label'), f.placeholder, ...Array.from(f.labels ?? []).map((l) => l.textContent)].join(' ')
+    return f.type === 'password' || new RegExp(secret.autocomplete, 'i').test(f.getAttribute('autocomplete') ?? '') || new RegExp(secret.hint, 'i').test(hint)
+  }
+
+  const describe = (el: HTMLElement): LiveElement => {
+    const input = el as HTMLInputElement
+    const role = el.getAttribute('role') ?? ''
+    const type = (input.type ?? '').toString().toLowerCase()
+    const buttonInput = el.tagName === 'INPUT' && /^(submit|button|reset|image)$/.test(type)
+    const field = el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !buttonInput)
+    const button = buttonInput || el.tagName === 'BUTTON' || el.tagName === 'SUMMARY' || role === 'button' || role === 'menuitem' || (!field && el.tagName !== 'A' && el.hasAttribute('onclick'))
+    const kind: LiveElement['kind'] = el === document.body || el === document.documentElement ? 'none' : /^I?FRAME$/.test(el.tagName) ? 'frame' : field ? 'field' : button ? 'button' : el.tagName === 'A' ? 'link' : 'other'
+    const tidy = (list: (string | null | undefined)[]) => [...new Set(list.map((t) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean))]
+    const namesOf = (n: HTMLElement) => [
+      n.getAttribute('aria-label'),
+      ...(n.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.innerText),
+      n.innerText,
+      n.tagName === 'INPUT' ? (n as HTMLInputElement).value || (n as HTMLInputElement).alt : '',
+      n.title,
+      ...Array.from(n.querySelectorAll('[aria-label],[title],img[alt],svg title')).slice(0, 8).map((c) => c.getAttribute('aria-label') || c.getAttribute('title') || c.getAttribute('alt') || c.textContent),
+    ]
+    const texts = kind === 'none' ? [] : field
+      ? tidy([el.getAttribute('aria-label'), ...Array.from(input.labels ?? []).map((l) => l.innerText), input.placeholder, el.title, input.name])
+      : tidy(namesOf(el))
+    const form = kind === 'none' ? null : (input.form ?? el.closest('form'))
+    const submits = form ? (Array.from(form.elements) as HTMLInputElement[]).filter((b) => b.type === 'submit' || b.type === 'image') : []
+    const isSubmit = !!form && (type === 'submit' || type === 'image')
+    const looksLikeSearch = (t: string) => /(^|[^e])search|query|^q$|^(find|filter)\b|suche|buscar|recherche|खोज|தேடு/i.test(t)
+    const search =
+      !el.isContentEditable &&
+      (type === 'search' || role === 'searchbox' || !!el.closest('[role=search]') || /search/i.test(form?.getAttribute('action') ?? '') ||
+        (field ? [...texts, el.id] : texts).some(looksLikeSearch))
+    const method = (isSubmit && input.getAttribute('formmethod')) || form?.getAttribute('method') || 'get'
+    const live = { kind, role, texts, search, postsForm: isSubmit && method.toLowerCase() === 'post', submitTexts: tidy(submits.flatMap(namesOf)), secret: field && isSecretField(input) }
+    return { ...live, sig: JSON.stringify([el.tagName, type, live]) }
+  }
+
+  /** The focused element, looking inside open shadow roots. */
+  const focused = (): HTMLElement => {
+    let a = document.activeElement
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement
+    return (a as HTMLElement | null) ?? document.body
+  }
+
+  if (req.kind === 'inspect' || req.expect != null) {
+    const target = req.id == null ? focused() : find()
+    if (!target) return { ok: false, message: `Element [${req.id}] no longer exists. Call read_page to get fresh element numbers.` }
+    const live = describe(target)
+    if (req.expect != null && live.sig !== req.expect)
+      return { ok: false, message: 'The page changed this element after it was checked, so Spidy did not touch it. Call read_page to see what it is now.' }
+    if (req.kind === 'inspect') return { ok: true, message: 'inspected', live }
   }
 
   if (req.kind === 'scroll') {
@@ -238,7 +315,7 @@ export async function performAction(req: ActionRequest): Promise<ActionResult> {
   }
 
   if (req.kind === 'key') {
-    const target = (document.activeElement as HTMLElement | null) ?? document.body
+    const target = focused()
     const init = { key: req.key, bubbles: true, cancelable: true }
     const down = target.dispatchEvent(new KeyboardEvent('keydown', init))
     target.dispatchEvent(new KeyboardEvent('keyup', init))

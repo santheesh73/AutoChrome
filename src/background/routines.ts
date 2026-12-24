@@ -15,20 +15,31 @@ export function nextDailyRun(time: string, now = new Date()): number {
   return next.getTime()
 }
 
-export async function syncAlarms(): Promise<void> {
+let syncing: Promise<void> = Promise.resolve()
+/** Makes the alarms match the saved routines. Alarms whose schedule did not change keep counting down. */
+export function syncAlarms(): Promise<void> {
+  syncing = syncing.catch(() => {}).then(doSync)
+  return syncing
+}
+
+async function doSync(): Promise<void> {
   const routines = await getRoutines()
-  const existing = (await chrome.alarms.getAll()).filter((a) => a.name.startsWith(ALARM_PREFIX))
-  for (const a of existing) await chrome.alarms.clear(a.name)
+  const existing = new Map((await chrome.alarms.getAll()).filter((a) => a.name.startsWith(ALARM_PREFIX)).map((a) => [a.name, a]))
   for (const r of routines) {
-    if (!r.enabled) continue
+    if (!r.enabled || r.schedule.kind === 'manual') continue
     const name = ALARM_PREFIX + r.id
+    const old = existing.get(name)
+    existing.delete(name)
     if (r.schedule.kind === 'daily') {
-      await chrome.alarms.create(name, { when: nextDailyRun(r.schedule.time), periodInMinutes: 24 * 60 })
-    } else if (r.schedule.kind === 'interval') {
+      const when = nextDailyRun(r.schedule.time)
+      if (old?.scheduledTime !== when) await chrome.alarms.create(name, { when, periodInMinutes: 24 * 60 })
+    } else {
       const minutes = Math.max(1, r.schedule.minutes)
-      await chrome.alarms.create(name, { delayInMinutes: minutes, periodInMinutes: minutes })
+      if (old?.periodInMinutes !== minutes) await chrome.alarms.create(name, { delayInMinutes: minutes, periodInMinutes: minutes })
     }
   }
+  // Whatever is left belongs to routines that were deleted, turned off or made manual.
+  for (const name of existing.keys()) await chrome.alarms.clear(name)
 }
 
 async function targetWindow(): Promise<number> {
@@ -38,8 +49,21 @@ async function targetWindow(): Promise<number> {
   return created!.id!
 }
 
+let queue: Promise<void> = Promise.resolve()
+const queued = new Set<string>()
+/** Runs routines one after another: schedules often line up (every 5 and every 10 minutes), and neither should be skipped. */
+export function runRoutineUnattended(routine: Routine): Promise<void> {
+  if (queued.has(routine.id)) return queue
+  queued.add(routine.id)
+  queue = queue
+    .then(() => runNow(routine))
+    .catch((e) => console.error('[Spidy]', e))
+    .finally(() => queued.delete(routine.id))
+  return queue
+}
+
 /** Runs a routine in the background (no panel needed) and notifies the user when it's done. */
-export async function runRoutineUnattended(routine: Routine): Promise<void> {
+async function runNow(routine: Routine): Promise<void> {
   const windowId = await targetWindow()
   if (isBusy(windowId)) {
     notify(routine, `Skipped "${routine.name}" because Spidy was busy.`)

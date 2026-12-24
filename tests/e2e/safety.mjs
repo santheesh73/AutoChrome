@@ -1,0 +1,246 @@
+// Safety regression suite: approvals, secrets, blocked sites and scheduled routines, against hostile pages
+// and a scripted model. Each check states what must NOT happen.
+//   node tests/e2e/safety.mjs                            -> dist/
+//   DIST=dist-debug REAL_INPUT=1 node tests/e2e/safety.mjs -> with real (debugger) input
+import http from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { loadPlaywright } from '../../scripts/pw.mjs'
+
+const { chromium } = await loadPlaywright()
+const dist = resolve(process.env.DIST ?? 'dist')
+const html = (body, title = 'Test') => `<!doctype html><meta charset="utf-8"><title>${title}</title>${body}<p id="s"></p><script>const say = (t) => (document.getElementById('s').textContent = t)</script>`
+const btn = (label, extra = '') => `<button ${extra} onclick="say('HIT')">${label}</button>`
+const pages = {
+  '/form': html(`<form onsubmit="say('SENT');return false"><input aria-label="To"><input aria-label="Message"><button>Go</button></form>`),
+  '/chat': html(`<div contenteditable="true" aria-label="Type a message" style="border:1px solid;min-height:40px" onkeydown="if(event.key==='Enter'){event.preventDefault();say('SENT')}"></div>`),
+  '/search': html(`<form onsubmit="say('SEARCHED');return false"><input type="search" aria-label="Search"><button>Search</button></form>`),
+  '/buttons': html(btn('Place your order') + btn('Confirm booking') + btn('खरीदें') + btn('<svg width="20" height="20"></svg>') + btn('View details') + `<form method="post" onsubmit="say('HIT');return false"><button>Go on</button></form><form onsubmit="say('HIT');return false"><input type="submit" name="btnG" value="Buy it"></form>`),
+  '/swap': html(`<button id="b" onclick="say('DID ' + this.textContent)">View details</button>`),
+  '/secrets': html(`<input aria-label="CVV" value="737"><input autocomplete="one-time-code" aria-label="Code" value="884211"><label>Aadhaar number<input name="f3" value="234567890123"></label><input id="pin" value="4821"><input aria-label="City" value="Chennai"><p>Key AIzaSyA1234567890abcdefghijklmnopqrstuv</p>`),
+  '/draft': html(`<textarea id="draft" aria-label="Draft"></textarea>${btn('View details')}`, 'My draft'),
+  '/private': html('<h1>PRIVATE-BODY</h1>'),
+  '/other': html('<h1>Other page</h1>', 'Other'),
+}
+
+const requests = []
+let script = []
+const server = http.createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://x').pathname
+  if (pages[path]) return res.writeHead(200, { 'content-type': 'text/html' }).end(pages[path])
+  if (path !== '/v1/chat/completions') return res.writeHead(404).end()
+  let raw = ''
+  for await (const c of req) raw += c
+  const body = JSON.parse(raw)
+  requests.push(body)
+  if (!body.stream) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'seen' } }] }))
+  let next = script.shift() ?? { text: 'done' }
+  if (typeof next === 'function') next = await next(body.messages.at(-1).content ?? '')
+  const delta = next.text ? { content: next.text } : { tool_calls: [{ index: 0, id: `c${requests.length}`, function: { name: next.tool, arguments: JSON.stringify(next.args ?? {}) } }] }
+  res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`)
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const { port } = server.address()
+const base = `http://127.0.0.1:${port}`
+
+const profile = mkdtempSync(join(tmpdir(), 'spidy-safety-'))
+const context = await chromium.launchPersistentContext(profile, {
+  channel: 'chromium', headless: true, viewport: { width: 420, height: 780 },
+  args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`, '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-proxy-server'],
+})
+let failures = 0
+const check = async (name, fn) => {
+  const t = Date.now()
+  try {
+    await fn()
+    console.log(`  ✓ ${name} (${Date.now() - t}ms)`)
+  } catch (e) {
+    failures++
+    console.log(`  ✗ ${name}\n    ${e.message.split('\n').slice(0, 3).join('\n    ')}`)
+  }
+}
+const assert = (ok, msg) => { if (!ok) throw new Error(msg) }
+
+try {
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  const url = (p) => `chrome-extension://${new URL(sw.url()).host}/${p}`
+  await context.waitForEvent('page', { predicate: (p) => p.url().includes('/options/'), timeout: 3000 }).catch(() => {})
+  const options = context.pages().find((p) => p.url().includes('/options/')) ?? (await context.newPage())
+  await options.goto(url('src/options/index.html'))
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), {
+    provider: 'custom', apiKey: 'k', model: 'm', visionModel: 'v', baseUrl: `${base}/v1`, blockedSites: ['private.test'], realInput: !!process.env.REAL_INPUT,
+  })
+  const web = await context.newPage()
+  await web.goto(`${base}/other`)
+  const panel = await context.newPage()
+  await panel.goto(url('src/sidepanel/index.html'))
+  const box = panel.getByLabel('Message Spidy')
+  await box.waitFor()
+
+  const deny = panel.getByRole('button', { name: 'Deny' })
+  const allow = panel.getByRole('button', { name: 'Allow' })
+  const send = panel.getByRole('button', { name: 'Send' })
+  /** Runs a scripted turn. Answers approval cards with `answer`, and returns the text of the cards shown. */
+  const run = async (steps, { answer = 'deny', beforeAnswer, text = 'go' } = {}) => {
+    script = steps
+    const had = requests.length
+    await box.fill(text)
+    await box.press('Enter')
+    const cards = []
+    for (const end = Date.now() + 15000; Date.now() < end; await panel.waitForTimeout(60)) {
+      if (await deny.isVisible()) {
+        cards.push(await panel.getByRole('alertdialog').last().innerText())
+        await beforeAnswer?.()
+        await (answer === 'allow' ? allow : deny).click()
+      } else if (requests.length > had && (await send.isVisible())) return cards
+    }
+    throw new Error('the run did not finish')
+  }
+  const idOf = (snapshot, name) => {
+    const line = snapshot.split('\n').find((l) => /\[\d+\]/.test(l) && l.includes(name))
+    assert(line, `"${name}" is not in the snapshot`)
+    return Number(line.match(/\[(\d+)\]/)[1])
+  }
+  const on = (name, tool, args = {}) => (snapshot) => ({ tool, args: { element_id: idOf(snapshot, name), ...args } })
+  const read = { tool: 'read_page' }
+  const status = () => web.locator('#s').textContent()
+  const lastTool = () => requests.at(-1).messages.at(-1).content
+
+  console.log(`Spidy safety${process.env.REAL_INPUT ? ' (real input)' : ''}`)
+
+  for (const [page, field] of [['form', 'Message'], ['chat', 'Type a message']]) {
+    await check(`Enter in "${field}" (/${page}) sends nothing until allowed`, async () => {
+      const steps = [read, on(field, 'type_text', { text: 'hi', submit: true })]
+      await web.goto(`${base}/${page}`)
+      assert((await run([...steps])).length === 1, 'no approval card')
+      assert(!(await status()), 'it was sent although denied')
+      await run([...steps], { answer: 'allow' })
+      assert((await status()) === 'SENT', 'it was not sent although allowed')
+    })
+  }
+  await check('press_key Enter (and "Return") sends nothing until allowed', async () => {
+    for (const key of ['Enter', 'Return']) {
+      await web.goto(`${base}/form`)
+      const cards = await run([read, on('Message', 'type_text', { text: 'hi' }), { tool: 'press_key', args: { key } }])
+      assert(cards.length === 1 && !(await status()), `${key}: ${cards.length} cards, page says "${await status()}"`)
+    }
+  })
+  await check('searching still needs no approval', async () => {
+    await web.goto(`${base}/search`)
+    assert(!(await run([read, on('Search', 'type_text', { text: 'laptop', submit: true })])).length, 'asked before a search')
+    assert((await status()) === 'SEARCHED', 'the search did not run')
+  })
+  await check('risky, unnamed and form-posting buttons ask first', async () => {
+    for (const name of ['Place your order', 'Confirm booking', 'खरीदें', 'button ""', 'Go on', 'Buy it']) {
+      await web.goto(`${base}/buttons`)
+      const cards = await run([read, on(name, 'click')])
+      assert(cards.length === 1 && !(await status()), `${name}: ${cards.length} cards, page says "${await status()}"`)
+    }
+  })
+  await check('ordinary buttons need no approval', async () => {
+    await web.goto(`${base}/buttons`)
+    assert(!(await run([read, on('View details', 'click')])).length, 'asked before a harmless click')
+    assert((await status()) === 'HIT', 'the click did not happen')
+  })
+  const rename = (t) => web.evaluate((x) => { document.getElementById('b').textContent = x }, t)
+  await check('a button relabelled after it was read is judged by its new label', async () => {
+    await web.goto(`${base}/swap`)
+    const cards = await run([read, async (snap) => { const step = on('View details', 'click')(snap); await rename('Buy now'); return step }])
+    assert(cards.length === 1 && cards[0].includes('Buy now'), `cards: ${JSON.stringify(cards)}`)
+    assert(!(await status()), 'it was clicked')
+  })
+  await check('a button changed while the approval card is open is not clicked', async () => {
+    await web.goto(`${base}/swap`)
+    await rename('Pay ₹100')
+    await run([read, on('Pay ₹100', 'click')], { answer: 'allow', beforeAnswer: () => rename('Pay ₹99,999') })
+    assert(!(await status()), `page says "${await status()}"`)
+  })
+  await check('approval survives a restart of the background worker', async () => {
+    await web.goto(`${base}/buttons`)
+    await run([read])
+    const id = idOf(lastTool(), 'Place your order')
+    const cdp = await context.newCDPSession(panel)
+    const { targetInfos } = await cdp.send('Target.getTargets')
+    await cdp.send('Target.closeTarget', { targetId: targetInfos.find((x) => x.type === 'service_worker').targetId })
+    await panel.waitForTimeout(1000)
+    const cards = await run([{ tool: 'click', args: { element_id: id } }])
+    assert(cards.length === 1 && !(await status()), `${cards.length} cards, page says "${await status()}"`)
+  })
+  await check('secrets already in form fields never reach the model', async () => {
+    await web.goto(`${base}/secrets`)
+    await run([read])
+    const seen = lastTool()
+    for (const secret of ['737', '884211', '234567890123', '4821', 'AIzaSy']) assert(!seen.includes(secret), `${secret} was sent`)
+    assert(seen.includes('Chennai') && seen.includes('value=(hidden)'), 'ordinary values should still be there')
+  })
+  await check('blocked sites cannot be photographed; others can', async () => {
+    const photos = () => requests.filter((r) => !r.stream).length
+    await web.goto(`http://private.test:${port}/private`)
+    await web.bringToFront()
+    await run([{ tool: 'look_at_screen', args: { question: 'what is here?' } }])
+    assert(photos() === 0, 'a screenshot was sent')
+    assert(lastTool().startsWith('BLOCKED'), lastTool().slice(0, 80))
+    await web.goto(`${base}/other`)
+    await web.bringToFront()
+    await run([{ tool: 'look_at_screen', args: { question: 'what is here?' } }])
+    assert(photos() === 1, `the vision tool no longer works: ${lastTool().slice(0, 120)}`)
+  })
+
+  // ----- Scheduled routines -----
+  const every = (id, minutes) => ({ id, name: `Routine ${id}`, prompt: `task ${id}`, enabled: true, schedule: { kind: 'interval', minutes } })
+  const worker = async (fn, arg) => options.evaluate(fn, arg) // the settings page has the same chrome.* access and outlives worker restarts
+  const alarms = () => worker(async () => Object.fromEntries((await chrome.alarms.getAll()).map((a) => [a.name.slice(8), a.scheduledTime])))
+  const setRoutines = async (routines) => { await worker((r) => chrome.storage.local.set({ routines: r }), routines); await panel.waitForTimeout(400) }
+  const runNow = (id) => worker((x) => chrome.runtime.sendMessage({ type: 'run_routine_now', id: x }), id)
+  await setRoutines([every('A', 5), every('B', 10)])
+
+  await check('a routine leaves your open tab alone, works in its own, and tidies up', async () => {
+    await web.goto(`${base}/draft`)
+    await web.locator('#draft').fill('unsaved work')
+    await web.bringToFront()
+    const tabs = context.pages().length
+    script = [read, on('View details', 'click'), { tool: 'navigate', args: { url: `${base}/other` } }, { text: 'finished' }]
+    const from = requests.length
+    await runNow('A')
+    const results = requests.at(-1).messages.filter((m) => m.role === 'tool').map((m) => m.content)
+    assert(requests.length - from === 4, `${requests.length - from} model calls`)
+    assert(results.at(-2).startsWith('REFUSED'), `clicking in the user's tab: ${results.at(-2).slice(0, 80)}`)
+    assert(results.at(-1).includes('Other page'), `its own tab: ${results.at(-1).slice(0, 80)}`)
+    assert(web.url().endsWith('/draft') && (await web.locator('#draft').inputValue()) === 'unsaved work', 'the user lost their page')
+    assert(await web.evaluate(() => document.visibilityState === 'visible'), 'the user was moved to another tab')
+    await panel.waitForTimeout(300)
+    assert(context.pages().length === tabs, 'the background tab was left open')
+  })
+  await check("running one routine does not reset another's timer", async () => {
+    const before = await alarms()
+    assert(before.A && before.B, 'alarms were not created')
+    await panel.waitForTimeout(1200)
+    script = [{ text: 'ok' }]
+    await runNow('A')
+    await panel.waitForTimeout(400)
+    const after = await alarms()
+    assert(after.A === before.A && after.B === before.B, `moved by ${after.A - before.A} / ${after.B - before.B} ms`)
+  })
+  await check('changing or removing a schedule does update its timer', async () => {
+    const before = await alarms()
+    await setRoutines([every('A', 7)])
+    const after = await alarms()
+    assert(after.A > before.A && !after.B, JSON.stringify({ before, after }))
+  })
+  await check('two routines due at the same moment both run', async () => {
+    await setRoutines([every('A', 5), every('B', 10)])
+    const from = requests.length
+    script = [{ text: 'one' }, { text: 'two' }]
+    await Promise.all([runNow('A'), runNow('B')])
+    const asked = requests.slice(from).map((r) => r.messages.at(-1).content).join(' | ')
+    assert(asked.includes('task A') && asked.includes('task B'), asked)
+  })
+} finally {
+  await context.close()
+  server.closeAllConnections()
+  server.close()
+  rmSync(profile, { recursive: true, force: true })
+}
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll safety checks passed')
+process.exit(failures ? 1 : 0)

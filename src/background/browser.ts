@@ -1,4 +1,4 @@
-import { escapeSnapshotTags, INJECTION_WARNING, isSafeNavigationUrl, looksLikePromptInjection, redactSensitive } from '../shared/security'
+import { escapeSnapshotTags, INJECTION_WARNING, isSafeNavigationUrl, looksLikePromptInjection, redactSensitive, SECRET_FIELD } from '../shared/security'
 import { sleep } from '../shared/util'
 import { performAction, snapshotPage, type ActionRequest, type ActionResult, type PageSnapshot } from './page-scripts'
 
@@ -55,11 +55,11 @@ async function exec<A extends unknown[], R>(tabId: number, func: (...args: A) =>
 export async function takeSnapshot(tabId: number, fullText = false, light = false): Promise<PageSnapshot> {
   const elements = light ? LIGHT_ELEMENTS : SNAPSHOT_ELEMENTS
   const text = light ? (fullText ? LIGHT_FULL_TEXT : LIGHT_TEXT) : fullText ? FULL_TEXT : SNAPSHOT_TEXT
-  return exec(tabId, snapshotPage, [elements, text])
+  return exec(tabId, snapshotPage, [elements, text, SECRET_FIELD])
 }
 
 export async function runAction(tabId: number, req: ActionRequest): Promise<ActionResult> {
-  return exec(tabId, performAction, [req])
+  return exec(tabId, performAction, [req, SECRET_FIELD])
 }
 
 export function formatSnapshot(s: PageSnapshot): string {

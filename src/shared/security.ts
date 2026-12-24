@@ -93,6 +93,22 @@ function luhn(digits: string): boolean {
   return sum % 10 === 0
 }
 
+/** Regex sources for fields holding secrets. Injected page scripts can't import, so these are passed to them as arguments. */
+export const SECRET_FIELD = {
+  autocomplete: 'cc-|current-password|new-password|one-time-code',
+  hint: 'card.?(number|no)|cvv|cvc|security.?code|passw|\\botp\\b|one.?time|\\bpin\\b|\\bssn\\b|aadhaar|aadhar|pan.?(card|number)|routing.?number|account.?number|\\biban\\b|secret|api.?key',
+}
+
+const V_MUL = ['0123456789', '1234067895', '2340178956', '3401289567', '4012395678', '5987604321', '6598710432', '7659821043', '8765932104', '9876543210']
+const V_PERM = ['0123456789', '1576283094', '5803796142', '8916043527', '9453126870', '4286573901', '2793806415', '7046913258']
+/** Aadhaar numbers end in a Verhoeff check digit, which tells them apart from most other 12-digit numbers. */
+export function isAadhaar(digits: string): boolean {
+  if (!/^[2-9]\d{11}$/.test(digits)) return false
+  let c = 0
+  for (let i = 0; i < 12; i++) c = Number(V_MUL[c][Number(V_PERM[i % 8][Number(digits[11 - i])])])
+  return c === 0
+}
+
 /** Removes things that should never reach a language model: card numbers, ID numbers and API secrets. */
 export function redactSensitive(text: string): string {
   return text
@@ -100,7 +116,9 @@ export function redactSensitive(text: string): string {
       const digits = m.replace(/\D/g, '')
       return digits.length >= 13 && digits.length <= 19 && luhn(digits) ? '[card number removed]' : m
     })
-    .replace(/\b\d{4}\s\d{4}\s\d{4}\b/g, '[ID number removed]')
+    .replace(/\b\d{4}[\s-]\d{4}[\s-]\d{4}\b/g, '[ID number removed]')
+    .replace(/\b\d{12}\b/g, (m) => (isAadhaar(m) ? '[ID number removed]' : m))
+    .replace(/\bAIza[\w-]{30,}|\b(?:github_pat_|glpat-)[\w-]{16,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, '[secret removed]')
     .replace(/\b(?:sk|gsk|ghp|gho|xox[bap]|AKIA)[-_]?[A-Za-z0-9_-]{16,}\b/g, '[secret removed]')
 }
 
