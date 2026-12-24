@@ -49,6 +49,16 @@ await check('with a store address configured, the button links to the store', as
   assert((await p.locator('#hero-install').textContent()).includes('Add to Chrome'), 'label')
   await p.close()
 })
+await check('the button still works if config.js fails to load', async () => {
+  const p = await desktop.newPage()
+  const problems = []
+  p.on('pageerror', (e) => problems.push(e.message))
+  await p.route('**/config.js', (r) => r.abort())
+  await p.goto(url)
+  await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.locator('#hero-install').click()])
+  assert(!problems.length, problems.join('; '))
+  await p.close()
+})
 await check('hero demo plays the whole flow (steps, approval, deny)', async () => {
   await page.evaluate(() => scrollTo(0, 0))
   await page.waitForFunction(() => document.getElementById('demo-chat').textContent.includes('APPROVAL NEEDED'), null, { timeout: 30000 })

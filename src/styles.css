@@ -7,13 +7,14 @@
   --color-ink-800: #1b2030;
   --color-ink-700: #262c3d;
   --color-ink-600: #39415a;
-  --color-ink-500: #5b6478;
+  --color-ink-500: #7f889d;
   --color-ink-400: #8b93a7;
   --color-ink-200: #c9cedb;
   --color-ink-100: #e8eaf0;
   --color-spidy-400: #fb7185;
   --color-spidy-500: #f43f5e;
   --color-spidy-600: #e11d48;
+  --color-spidy-700: #be123c;
   --color-spidy-900: #3b0a18;
   --color-onaccent: #ffffff;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -30,18 +31,19 @@
   --color-ink-800: #e5e8f0;
   --color-ink-700: #d2d7e3;
   --color-ink-600: #b3bacb;
-  --color-ink-500: #727c92;
+  --color-ink-500: #5f697f;
   --color-ink-400: #556077;
   --color-ink-200: #29303f;
   --color-ink-100: #151a28;
   --color-spidy-400: #e11d48;
   --color-spidy-500: #e11d48;
   --color-spidy-600: #be123c;
+  --color-spidy-700: #9f1239;
   --color-spidy-900: #ffe1e8;
   --color-emerald-400: #047857;
   --color-red-200: #991b1b;
   --color-red-300: #b91c1c;
-  --color-red-400: #dc2626;
+  --color-red-400: #c81e1e;
   --color-amber-300: #92400e;
 }
 :root[data-theme='dark'] { color-scheme: dark; }
@@ -113,5 +115,6 @@ textarea:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  *, ::before, ::after { transition: none !important; }
   .rise, .rise-in, .sway, .draw, .shimmer, .attn, .pulse-ring, .menu-in, .dot, .animate-spin, .animate-ping { animation: none !important; }
 }

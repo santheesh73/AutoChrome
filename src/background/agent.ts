@@ -117,6 +117,7 @@ export async function runAgent(opts: RunOptions): Promise<string> {
 
   try {
     let finished = false
+    let emptyReplies = 0
     for (let step = 0; step < settings.maxSteps; step++) {
       collapseOldSnapshots(history)
       shrinkOldToolResults(history, 4, settings.lightMode ? 300 : 600)
@@ -132,6 +133,18 @@ export async function runAgent(opts: RunOptions): Promise<string> {
         onDelta: (t) => emit({ type: 'delta', text: t }),
         onStatus: (t) => emit({ type: 'status', text: t }),
       })
+      if (!content.trim() && !toolCalls.length) {
+        if (emptyReplies++ === 0) {
+          emit({ type: 'status', text: 'The model sent an empty reply — trying again…' })
+          continue
+        }
+        const note = "The model didn't send an answer. Please ask again, or pick another model in Settings."
+        emit({ type: 'delta', text: (reply ? '\n\n' : '') + note })
+        reply += (reply ? '\n\n' : '') + note
+        history.push({ role: 'assistant', content: note })
+        finished = true
+        break
+      }
       if (content) reply += (reply ? '\n\n' : '') + content
       history.push(toolCalls.length ? { role: 'assistant', content: content || null, tool_calls: toolCalls } : { role: 'assistant', content })
       if (!toolCalls.length) {

@@ -98,7 +98,7 @@ export function MessageList({ onSuggestion, routines, onRunRoutine }: { onSugges
 function UserBubble({ text, viaVoice }: { text: string; viaVoice?: boolean }) {
   return (
     <div className="rise flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-spidy-500 to-spidy-600 px-3.5 py-2 text-[14px] leading-snug text-onaccent shadow-md shadow-spidy-900/40">
+      <div className="max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-md bg-gradient-to-br from-spidy-600 to-spidy-700 px-3.5 py-2 text-[14px] leading-snug text-onaccent shadow-md shadow-spidy-900/40">
         {viaVoice && <span className="mr-1.5 opacity-75" title="Spoken">🎙</span>}
         {text}
       </div>
@@ -131,7 +131,7 @@ function AssistantTurn({ turn, thinking }: { turn: Turn; thinking: boolean }) {
           </div>
         )}
         {turn.error && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-200">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] wrap-anywhere text-red-200">
             {turn.error.message}
             {turn.error.action === 'open_settings' && (
               <button onClick={() => chrome.runtime.openOptionsPage()} className="ml-2 font-medium text-white underline underline-offset-2">
@@ -183,18 +183,29 @@ function PartView({ part }: { part: Part }) {
 }
 
 function ConfirmCard({ part }: { part: Extract<Part, { kind: 'confirm' }> }) {
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (part.answer) return
+    // Bring keyboard and screen-reader users to the card, unless they are in the middle of typing.
+    // The card takes the focus, not a button, so a stray Enter or Space can never approve anything.
+    const typing = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value
+    if (!typing) card.current?.focus()
+  }, [])
   const answer = (allow: boolean) => {
+    if (card.current?.contains(document.activeElement)) document.querySelector<HTMLElement>('textarea')?.focus()
     useStore.getState().answerConfirm(part.id, allow)
     send({ type: 'confirm', id: part.id, allow })
   }
   return (
-    <div className={`${part.answer ? '' : 'attn'} rise rounded-xl border border-amber-400/30 bg-gradient-to-b from-amber-400/10 to-amber-400/[0.04] p-3.5 shadow-lg shadow-black/20`} role="alertdialog" aria-label="Spidy needs your approval">
+    <div ref={card} tabIndex={part.answer ? undefined : -1} className={`${part.answer ? '' : 'attn'} rise rounded-xl border border-amber-400/30 bg-gradient-to-b from-amber-400/10 to-amber-400/[0.04] wrap-anywhere p-3.5 shadow-lg shadow-black/20`} role="alertdialog" aria-label="Spidy needs your approval" aria-describedby={`why-${part.id}`}>
       <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-amber-300">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3ZM12 10v5M12 18h.01" /></svg>
         Approval needed
       </p>
-      <p className="mt-1 text-[14px] font-medium text-white">{part.title}</p>
-      <p className="mt-0.5 text-[12.5px] text-ink-400">{part.detail}</p>
+      <div id={`why-${part.id}`}>
+        <p className="mt-1 text-[14px] font-medium text-white">{part.title}</p>
+        <p className="mt-0.5 text-[12.5px] text-ink-400">{part.detail}</p>
+      </div>
       {part.answer ? (
         <p className={`mt-2 text-[12.5px] font-medium ${part.answer === 'allowed' ? 'text-emerald-400' : 'text-ink-400'}`}>
           {part.answer === 'allowed' ? 'You allowed this.' : 'You denied this.'}

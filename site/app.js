@@ -1,4 +1,5 @@
-const cfg = window.SPIDY_CONFIG
+// The defaults keep the button working if config.js did not load.
+const cfg = { STORE_URL: '', ZIP_URL: 'download/spidy-extension.zip', ...window.SPIDY_CONFIG }
 const ua = navigator.userAgent
 const isFirefox = /Firefox\//.test(ua)
 const isSafari = /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(ua)

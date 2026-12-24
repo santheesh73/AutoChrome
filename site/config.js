@@ -5,5 +5,5 @@ window.SPIDY_CONFIG = {
   STORE_URL: '',
   ZIP_URL: 'download/spidy-extension.zip',
   GITHUB_URL: 'https://github.com/santheesh73/AutoChrome',
-  VERSION: '0.1.2',
+  VERSION: '0.1.3',
 }

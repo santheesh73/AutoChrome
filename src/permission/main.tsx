@@ -29,7 +29,7 @@ function MicPermission() {
         {state === 'granted' ? (
           <p className="mt-5 text-[14px] font-medium text-emerald-400">Microphone allowed. You can go back to Spidy.</p>
         ) : (
-          <button onClick={ask} className="mt-5 rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-onaccent hover:bg-spidy-600">
+          <button onClick={ask} className="mt-5 rounded-lg bg-spidy-600 px-5 py-2 text-[14px] font-semibold text-onaccent hover:bg-spidy-700">
             Allow microphone
           </button>
         )}

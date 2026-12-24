@@ -134,6 +134,9 @@ export function formatSnapshot(s: PageSnapshot): string {
 }
 
 /** Turns "github.com" into a URL and anything that isn't a URL into a web search. Only http(s) pages are allowed. */
+/** This computer and the home or office network: servers there rarely have https. */
+const LOCAL_HOST = /^(localhost|[\w.-]+\.(localhost|local)|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\])(:\d+)?([/?#]\S*)?$/i
+
 export function normalizeUrl(input: string): string {
   const s = input.trim()
   if (!s || /^(about:blank|newtab)$/i.test(s)) return 'about:blank'
@@ -141,7 +144,8 @@ export function normalizeUrl(input: string): string {
     if (!isSafeNavigationUrl(s)) throw new Error(`Spidy only opens http(s) web pages, not "${s.split(':')[0]}:" addresses.`)
     return s
   }
-  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(s) || /^localhost(:\d+)?(\/\S*)?$/.test(s)) return `https://${s}`
+  if (LOCAL_HOST.test(s)) return `http://${s}`
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(s)) return `https://${s}`
   return searchUrl(s)
 }
 

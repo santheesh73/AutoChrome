@@ -434,7 +434,8 @@ try {
       assert((await running()) > 0, 'nothing is animating')
       await panel.emulateMedia({ reducedMotion: 'reduce' })
       await panel.waitForTimeout(300)
-      assert((await running()) === 0, 'still animating with reduced motion on')
+      const left = await panel.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => `${a.animationName ?? a.transitionProperty} on ${a.effect.target.className}`))
+      assert(!left.length, `still animating with reduced motion on: ${left}`)
       await panel.emulateMedia({ reducedMotion: 'no-preference' })
     })
 

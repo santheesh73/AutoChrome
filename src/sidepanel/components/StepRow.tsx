@@ -4,9 +4,9 @@ export function StepRow({ step }: { step: Step }) {
   return (
     <div className={`rise flex items-start gap-2 px-2.5 py-1.5 text-[12.5px] ${step.status === 'running' ? 'shimmer' : ''}`}>
       <StatusIcon status={step.status} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <div className={step.status === 'denied' ? 'text-ink-500 line-through' : 'text-ink-200'}>{step.label}</div>
-        {step.detail && <div className="mt-0.5 truncate text-[11.5px] text-red-300/80" title={step.detail}>{step.detail}</div>}
+        {step.detail && <div className="mt-0.5 truncate text-[11.5px] text-red-300" title={step.detail}>{step.detail}</div>}
       </div>
     </div>
   )

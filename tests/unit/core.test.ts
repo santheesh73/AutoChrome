@@ -11,7 +11,10 @@ describe('normalizeUrl', () => {
   it('adds https to bare domains', () => expect(normalizeUrl('youtube.com')).toBe('https://youtube.com'))
   it('handles paths and localhost', () => {
     expect(normalizeUrl('github.com/anthropics')).toBe('https://github.com/anthropics')
-    expect(normalizeUrl('localhost:3000/a')).toBe('https://localhost:3000/a')
+    for (const u of ['localhost:3000/a', 'localhost', '127.0.0.1:8080', '192.168.1.1', '10.0.0.5/x', '172.16.0.1', 'printer.local', 'app.localhost:5173', '[::1]:3000'])
+      expect(normalizeUrl(u)).toBe(`http://${u}`)
+    for (const u of ['172.40.0.1', '8.8.8.8', '10.example.com', 'localhost.evil.com'])
+      expect(normalizeUrl(u)).toBe(`https://${u}`)
   })
   it('turns other text into a search', () =>
     expect(normalizeUrl('best pizza near me')).toBe('https://www.google.com/search?q=best%20pizza%20near%20me'))

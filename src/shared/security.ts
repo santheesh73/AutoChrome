@@ -119,8 +119,9 @@ export function redactSensitive(text: string): string {
       const digits = m.replace(/\D/g, '')
       return digits.length >= 13 && digits.length <= 19 && luhn(digits) ? '[card number removed]' : m
     })
-    .replace(/\b\d{4}[\s-]\d{4}[\s-]\d{4}\b/g, '[ID number removed]')
-    .replace(/\b\d{12}\b/g, (m) => (isAadhaar(m) ? '[ID number removed]' : m))
+    // 12 digits are an ID number if the check digit fits, or if the words just before say so. Otherwise it may be an order number.
+    .replace(/\b\d{4}([\s-]?)\d{4}\1\d{4}\b/g, (m, _sep, at: number, all: string) =>
+      isAadhaar(m.replace(/\D/g, '')) || /aadhaa?r|\buid(ai)?\b|आधार|\b(id|identity)\s*(card|number|no)\b/i.test(all.slice(Math.max(0, at - 40), at)) ? '[ID number removed]' : m)
     .replace(/\bAIza[\w-]{30,}|\b(?:github_pat_|glpat-)[\w-]{16,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, '[secret removed]')
     .replace(/\b(?:sk|gsk|ghp|gho|xox[bap]|AKIA)[-_]?[A-Za-z0-9_-]{16,}\b/g, '[secret removed]')
 }

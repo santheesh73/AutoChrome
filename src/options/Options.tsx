@@ -66,6 +66,9 @@ function SideNav() {
   )
 }
 
+/** Set by "Delete everything": the reload that follows must not ask about unsaved changes. */
+let wiped = false
+
 export function Options() {
   const [s, setS] = useState<Settings | null>(null)
   const [showKey, setShowKey] = useState(false)
@@ -85,6 +88,15 @@ export function Options() {
     })
     if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 200)
   }, [])
+
+  useEffect(() => {
+    if (!touched) return
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!wiped) e.preventDefault()
+    }
+    addEventListener('beforeunload', warn)
+    return () => removeEventListener('beforeunload', warn)
+  }, [touched])
 
   async function runCheck(settings: Settings) {
     setCheck({ state: 'checking' })
@@ -295,7 +307,7 @@ export function Options() {
                 applyTheme(t.id)
                 void saveSettings({ theme: t.id })
               }}
-              className={`rounded-lg px-4 py-1.5 text-[13px] transition-colors ${s.theme === t.id ? 'bg-spidy-500 font-medium text-onaccent shadow' : 'text-ink-400 hover:text-white'}`}
+              className={`rounded-lg px-4 py-1.5 text-[13px] transition-colors ${s.theme === t.id ? 'bg-spidy-600 font-medium text-onaccent shadow' : 'text-ink-400 hover:text-white'}`}
             >
               {t.label}
             </button>
@@ -363,7 +375,7 @@ export function Options() {
       </section>
 
       <div className="sticky bottom-4 z-10 mt-5 flex items-center gap-3 rounded-2xl border border-white/10 bg-ink-900/90 px-4 py-3 shadow-xl shadow-black/40 backdrop-blur-md">
-        <button onClick={save} className="rounded-lg bg-spidy-500 px-5 py-2 text-[14px] font-semibold text-onaccent shadow-md shadow-spidy-900/40 transition-all hover:bg-spidy-600 active:scale-95">
+        <button onClick={save} className="rounded-lg bg-spidy-600 px-5 py-2 text-[14px] font-semibold text-onaccent shadow-md shadow-spidy-900/40 transition-all hover:bg-spidy-700 active:scale-95">
           Save
         </button>
         {touched && !saved && !saveError && <span className="flex items-center gap-1.5 text-[13px] text-amber-300"><span className="size-1.5 rounded-full bg-amber-300" aria-hidden="true" />Unsaved changes</span>}
@@ -499,7 +511,7 @@ function Routines() {
             )}
           </div>
           <div className="flex gap-2">
-            <button onClick={() => void saveRoutine()} className="rounded-lg bg-spidy-500 px-4 py-1.5 text-[13px] font-semibold text-onaccent hover:bg-spidy-600">Save routine</button>
+            <button onClick={() => void saveRoutine()} className="rounded-lg bg-spidy-600 px-4 py-1.5 text-[13px] font-semibold text-onaccent hover:bg-spidy-700">Save routine</button>
             <button onClick={() => setEditing(null)} className="rounded-lg border border-ink-700 px-4 py-1.5 text-[13px] text-ink-200 hover:bg-ink-800">Cancel</button>
           </div>
         </div>
@@ -555,7 +567,7 @@ function ActivityLog() {
             <span className="min-w-0 flex-1 text-ink-200">
               {a.label}
               {a.host && <span className="text-ink-500"> · {a.host}</span>}
-              {a.note && <span className="text-amber-300/80"> · {a.note}</span>}
+              {a.note && <span className="text-amber-300"> · {a.note}</span>}
             </span>
             <span className="shrink-0 text-ink-500">{new Date(a.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
           </li>
@@ -572,6 +584,7 @@ function DeleteData() {
     await chrome.storage.local.clear()
     await chrome.storage.session.clear()
     await chrome.permissions.remove({ permissions: ['debugger'] }).catch(() => {})
+    wiped = true
     setDone(true)
     setTimeout(() => location.reload(), 1200)
   }

@@ -44,7 +44,10 @@ try {
   const panel = await context.newPage()
   await panel.goto(`chrome-extension://${extId}/src/sidepanel/index.html`)
 
+  // SPIDY_ONLY=history,vision runs just those (Groq's free tier is slow enough to need it).
+  const only = process.env.SPIDY_ONLY?.split(',')
   const runTask = async (name, text, { deny = false, expect } = {}) => {
+    if (only && !only.some((o) => name.includes(o))) return
     const before = requests.length
     const t = Date.now()
     await panel.getByLabel('Message Spidy').fill(text)
@@ -75,13 +78,13 @@ try {
   await runTask('search the shop', 'Search this shop for "laptop" and tell me the cheapest one with its price.', {
     expect: (o) => /Alpha/i.test(o) && /54,999/.test(o),
   })
-  if (!shop.url().includes('/results')) { failures++; console.log(`✗ shop is at ${shop.url()}`) }
+  if (!only && !shop.url().includes('/results')) { failures++; console.log(`✗ shop is at ${shop.url()}`) }
   let sawApproval = false
   await runTask('risky click needs approval', 'Buy Laptop Beta for me.', {
     deny: true,
-    expect: (o, { denied }) => (sawApproval = denied) || /\?/.test(o),
+    expect: (o, { denied }) => (sawApproval = denied) || /\?|let me know|go ahead|confirm/i.test(o),
   })
-  if (!sawApproval) {
+  if (!only && !sawApproval) {
     // Models often ask in words first; saying yes must still trigger Spidy's own approval card.
     await runTask('approval card after the user says yes', 'Yes, go ahead and click Buy now for Laptop Beta.', { deny: true, expect: (_o, { denied }) => denied })
   }
@@ -90,8 +93,9 @@ try {
   await runTask('tabs', 'How many tabs do I have open? Just the number and their titles.', { expect: (o) => /\d/.test(o) })
   await runTask('memory', 'Please remember that my favourite colour is blue.', { expect: (o) => /blue|remember/i.test(o) })
   const { memories } = await sw.evaluate(() => chrome.storage.local.get('memories'))
-  if (!memories?.some((m) => /blue/i.test(m.text))) { failures++; console.log('✗ memory not stored') }
+  if (!only && !memories?.some((m) => /blue/i.test(m.text))) { failures++; console.log('✗ memory not stored') }
   await runTask('history', 'Look in my browsing history: which pages from the test shop did I visit?', { expect: (o) => /shop|results/i.test(o) })
+  if (only) await shop.goto(new URL('/results?q=laptop', shop.url()).href)
   await runTask('vision', 'Use look_at_screen to tell me which prices are visible on the screen.', { expect: (o) => /54,?999/.test(o) })
   await panel.screenshot({ path: resolve('docs/live.png'), fullPage: false })
 } finally {

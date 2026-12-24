@@ -42,7 +42,7 @@ describe('URLs', () => {
     for (const u of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'chrome://settings', 'chrome-extension://abc/x.html', 'view-source:https://a.com', 'blob:https://a.com/1'])
       expect(() => normalizeUrl(u), u).toThrow(/only opens http/)
     expect(normalizeUrl('https://a.com/x')).toBe('https://a.com/x')
-    expect(normalizeUrl('localhost:3000/a')).toBe('https://localhost:3000/a')
+    expect(normalizeUrl('localhost:3000/a')).toBe('http://localhost:3000/a')
     expect(normalizeUrl('about:blank')).toBe('about:blank')
     expect(isSafeNavigationUrl('http://a.com')).toBe(true)
     expect(isSafeNavigationUrl('ftp://a.com')).toBe(false)
@@ -70,7 +70,9 @@ describe('page content protection', () => {
   it('redacts more key formats and Aadhaar numbers, but not ordinary 12-digit numbers', () => {
     for (const t of ['AIzaSyA1234567890abcdefghijklmnopqrstuv', 'github_pat_11ABCDEFG0123456789abcdefghijk', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123456'])
       expect(redactSensitive(`x ${t} y`), t).toBe('x [secret removed] y')
-    expect(redactSensitive('2345-6789-0123')).toBe('[ID number removed]')
+    for (const t of ['9999-4105-7058', '9999 4105 7058']) expect(redactSensitive(t)).toBe('[ID number removed]')
+    expect(redactSensitive('UID No: 2345-6789-0123')).toBe('UID No: [ID number removed]')
+    for (const t of ['Order 2345 6789 0123 shipped', 'Tracking 2345-6789-0123']) expect(redactSensitive(t)).toBe(t)
     // 999941057058 is UIDAI's published sample number
     expect(redactSensitive('id 999941057058')).toBe('id [ID number removed]')
     expect(redactSensitive('order 999941057059')).toBe('order 999941057059')

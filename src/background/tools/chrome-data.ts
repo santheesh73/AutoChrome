@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { truncate } from '../../shared/util'
+import { isSafeNavigationUrl } from '../../shared/security'
 import { blockedTabMessage, ruleFor } from './tabs'
 import { defineTool, needTab, type ToolContext } from './types'
 
@@ -51,7 +52,9 @@ export const addBookmark = defineTool({
   schema: z.object({ url: z.string().optional(), title: z.string().optional() }),
   label: (a) => `Bookmark ${a.title ? truncate(a.title, 40) : 'this page'}`,
   run: async ({ url, title }, ctx) => {
-    let finalUrl = url
+    let finalUrl = url?.trim()
+    if (finalUrl && !/^[a-z][\w+.-]*:/i.test(finalUrl)) finalUrl = `https://${finalUrl}`
+    if (finalUrl && !isSafeNavigationUrl(finalUrl)) return 'Failed: Spidy only bookmarks web pages (http or https addresses).'
     let finalTitle = title
     if (!finalUrl) {
       const blocked = await blockedTabMessage(ctx, needTab(ctx))

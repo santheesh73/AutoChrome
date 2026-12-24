@@ -44,7 +44,7 @@ const server = http.createServer(async (req, res) => {
   if (typeof next === 'function') next = await (async () => next(body.messages.at(-1).content ?? ''))().catch((e) => ((scriptError = e), { text: 'script error' }))
   if (next.delay) await new Promise((r) => setTimeout(r, next.delay))
   if (next.status) return res.writeHead(next.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: next.message } }))
-  const delta = next.text ? { content: next.text } : { tool_calls: [{ index: 0, id: `c${requests.length}`, function: { name: next.tool, arguments: JSON.stringify(next.args ?? {}) } }] }
+  const delta = next.empty ? {} : next.text ? { content: next.text } : { tool_calls: [{ index: 0, id: `c${requests.length}`, function: { name: next.tool, arguments: JSON.stringify(next.args ?? {}) } }] }
   res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`)
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -278,6 +278,105 @@ try {
     const [, big, small] = requests.slice(from).map((r) => JSON.stringify(r).length)
     assert(small < big * 0.8, `${big} then ${small}`)
     assert((await panel.innerText('body')).includes('summary'), 'the run did not recover')
+  })
+
+  await check('an empty reply is retried, then explained', async () => {
+    await run([{ empty: true }, { text: 'second try worked' }])
+    assert((await panel.innerText('body')).includes('second try worked'), 'not retried')
+    await run([{ empty: true }, { empty: true }])
+    assert((await panel.innerText('body')).includes("didn't send an answer"), 'nothing was said')
+  })
+  await check('only web pages can be bookmarked', async () => {
+    const all = () => sw.evaluate(async () => (await chrome.bookmarks.search({})).map((b) => b.url).filter(Boolean))
+    const before = (await all()).length
+    for (const url of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd']) await run([{ tool: 'add_bookmark', args: { url, title: 'x' } }], { answer: 'allow' })
+    assert((await all()).length === before, JSON.stringify(await all()))
+    await run([{ tool: 'add_bookmark', args: { url: 'example.com/page', title: 'ok' } }], { answer: 'allow' })
+    assert((await all()).includes('https://example.com/page'), 'a normal bookmark failed')
+  })
+  await check('very long words stay inside the panel', async () => {
+    await run([{ text: 'ok' }], { text: 'W'.repeat(300) })
+    const over = await panel.getByText('W'.repeat(300)).last().evaluate((el) => el.scrollWidth - el.clientWidth)
+    assert(over <= 0, `${over}px cut off`)
+  })
+  await check('the approval card takes the focus, but no key press can approve by accident', async () => {
+    await web.goto(`${base}/form`)
+    const inCard = () => panel.evaluate(() => document.activeElement.getAttribute('role'))
+    let focused
+    await run([read, on('Message', 'type_text', { text: 'hi', submit: true })], {
+      beforeAnswer: async () => {
+        await panel.waitForTimeout(100)
+        focused = await inCard()
+        await panel.keyboard.press('Enter')
+        await panel.keyboard.press('Space')
+        assert(await deny.isVisible(), 'a key press answered the card')
+      },
+    })
+    assert(focused === 'alertdialog', `focus was on ${focused}`)
+    assert(!(await status()), 'it was sent')
+    assert((await panel.evaluate(() => document.activeElement.tagName)) === 'TEXTAREA', 'focus did not return to the message box')
+    // Someone in the middle of typing is not interrupted.
+    script = [read, on('Message', 'type_text', { text: 'hi', submit: true })]
+    await box.fill('go')
+    await box.press('Enter')
+    await box.pressSequentially('next thing')
+    await deny.waitFor()
+    assert((await box.inputValue()) === 'next thing' && (await inCard()) !== 'alertdialog', 'typing was interrupted')
+    await box.fill('')
+    await deny.click()
+    await send.waitFor()
+  })
+  await check('Settings warns before unsaved changes are lost', async () => {
+    const p = await context.newPage()
+    await p.goto(url('src/options/index.html'))
+    let asked = 0
+    p.on('dialog', (d) => { asked++; void d.accept() })
+    const toggle = p.getByLabel(/Light mode/)
+    await p.locator('h1').first().click()
+    await p.reload()
+    assert(asked === 0, 'it asked although nothing had changed')
+    await toggle.click()
+    await p.reload()
+    assert(asked === 1, `asked ${asked} times`)
+    await toggle.click()
+    await p.getByRole('button', { name: /^Save/ }).first().click()
+    await p.getByText('Saved.').waitFor()
+    await p.reload()
+    assert(asked === 1, 'it asked although everything was saved')
+    await toggle.click()
+    await p.getByRole('button', { name: /^Save/ }).first().click()
+    await p.getByText('Saved.').waitFor()
+    await p.close()
+  })
+  await check('text is readable in both themes (contrast 4.5 or more)', async () => {
+    const p = await context.newPage()
+    await p.goto(url('src/options/index.html'))
+    const low = () => {
+      const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+      const over = (color, [r, g, b]) => { ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+      const lum = (c) => c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const out = new Set()
+      for (const el of document.querySelectorAll('body *')) {
+        const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+        if (!own || el.disabled || !el.checkVisibility()) continue
+        const chain = []
+        for (let e = el; e; e = e.parentElement) chain.unshift(getComputedStyle(e))
+        if (chain.some((c) => c.backgroundImage.includes('gradient') && c !== chain[0] && c !== chain[1])) continue
+        const bg = chain.reduce((b, c) => over(c.backgroundColor, b), [255, 255, 255])
+        const [a, b] = [lum(over(getComputedStyle(el).color, bg)), lum(bg)].sort((x, y) => y - x)
+        const ratio = (a + 0.05) / (b + 0.05)
+        if (ratio < 4.5) out.add(`${ratio.toFixed(1)} "${el.textContent.trim().slice(0, 24)}"`)
+      }
+      return [...out]
+    }
+    const bad = []
+    for (const theme of ['Dark', 'Light']) {
+      await p.getByRole('radio', { name: theme }).or(p.getByRole('button', { name: theme, exact: true })).first().click()
+      await p.waitForTimeout(500)
+      for (const [name, pg] of [['settings', p], ['panel', panel]]) bad.push(...(await pg.evaluate(low)).map((x) => `${theme} ${name}: ${x}`))
+    }
+    await p.close()
+    assert(!bad.length, bad.join(' | '))
   })
 
   // ----- Scheduled routines -----

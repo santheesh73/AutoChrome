@@ -115,7 +115,7 @@ export function App() {
           <p className="mt-1 text-ink-400">Add your key once in Settings. It stays in this browser and is only sent to the service you chose.</p>
           <button
             onClick={() => chrome.runtime.openOptionsPage()}
-            className="mt-2.5 rounded-lg bg-spidy-500 px-3 py-1.5 text-[13px] font-medium text-onaccent hover:bg-spidy-600"
+            className="mt-2.5 rounded-lg bg-spidy-600 px-3 py-1.5 text-[13px] font-medium text-onaccent hover:bg-spidy-700"
           >
             Open Settings
           </button>

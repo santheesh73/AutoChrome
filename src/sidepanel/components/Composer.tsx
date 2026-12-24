@@ -170,7 +170,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
             aria-label={mic.state === 'recording' ? 'Stop listening' : 'Talk to Spidy'}
             aria-pressed={mic.state === 'recording'}
             className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors ${
-              mic.state === 'recording' ? 'bg-spidy-500 text-onaccent hover:bg-spidy-600' : 'text-ink-400 hover:bg-ink-700 hover:text-white'
+              mic.state === 'recording' ? 'bg-spidy-600 text-onaccent hover:bg-spidy-700' : 'text-ink-400 hover:bg-ink-700 hover:text-white'
             }`}
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -194,7 +194,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
             disabled={!text.trim()}
             title="Send"
             aria-label="Send"
-            className="grid size-9 shrink-0 place-items-center rounded-xl bg-spidy-500 text-onaccent transition-all hover:bg-spidy-600 active:scale-95 disabled:bg-ink-700 disabled:text-ink-500"
+            className="grid size-9 shrink-0 place-items-center rounded-xl bg-spidy-600 text-onaccent transition-all hover:bg-spidy-700 active:scale-95 disabled:bg-ink-700 disabled:text-ink-500"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 19V5M5 12l7-7 7 7" />
