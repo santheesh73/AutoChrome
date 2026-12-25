@@ -5,6 +5,9 @@ import {
   escapeSnapshotTags, hostOf, isSafeNavigationUrl, looksLikePromptInjection, parseSiteList, redactSensitive, siteRule, validateBaseUrl,
 } from '../../src/shared/security'
 
+/** A made-up key, put together here so that secret scanners don't mistake this file for a leak. */
+const fake = (prefix: string) => prefix + 'x1'.repeat(18)
+
 const cfg = { blockedSites: ['mybank.com'], askSites: ['admin.example.org'], askOnSensitive: true }
 
 describe('site rules', () => {
@@ -64,11 +67,11 @@ describe('page content protection', () => {
     expect(redactSensitive('card 4111-1111-1111-1111')).toContain('[card number removed]')
     expect(redactSensitive('order 1234567890123 total')).toBe('order 1234567890123 total')
     expect(redactSensitive('Aadhaar 2345 6789 0123')).toBe('Aadhaar [ID number removed]')
-    expect(redactSensitive('key gsk_abcdefghijklmnopqrstuvwxyz123456 ok')).toBe('key [secret removed] ok')
+    expect(redactSensitive(`key ${fake('gsk_')} ok`)).toBe('key [secret removed] ok')
     expect(redactSensitive('call 98765 43210')).toBe('call 98765 43210')
   })
   it('redacts more key formats and Aadhaar numbers, but not ordinary 12-digit numbers', () => {
-    for (const t of ['AIzaSyA1234567890abcdefghijklmnopqrstuv', 'github_pat_11ABCDEFG0123456789abcdefghijk', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123456'])
+    for (const t of [fake('AIza'), fake('github_pat_'), [fake('eyJ'), fake('eyJ'), fake('')].join('.')])
       expect(redactSensitive(`x ${t} y`), t).toBe('x [secret removed] y')
     for (const t of ['9999-4105-7058', '9999 4105 7058']) expect(redactSensitive(t)).toBe('[ID number removed]')
     expect(redactSensitive('UID No: 2345-6789-0123')).toBe('UID No: [ID number removed]')

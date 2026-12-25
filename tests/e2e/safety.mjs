@@ -12,13 +12,15 @@ const { chromium } = await loadPlaywright()
 const dist = resolve(process.env.DIST ?? 'dist')
 const html = (body, title = 'Test') => `<!doctype html><meta charset="utf-8"><title>${title}</title>${body}<p id="s"></p><script>const say = (t) => (document.getElementById('s').textContent = t)</script>`
 const btn = (label, extra = '') => `<button ${extra} onclick="say('HIT')">${label}</button>`
+// Made up, and put together here so that secret scanners don't mistake this file for a leak.
+const fakeKey = 'AIza' + 'x1'.repeat(18)
 const pages = {
   '/form': html(`<form onsubmit="say('SENT');return false"><input aria-label="To"><input aria-label="Message"><button>Go</button></form>`),
   '/chat': html(`<div contenteditable="true" aria-label="Type a message" style="border:1px solid;min-height:40px" onkeydown="if(event.key==='Enter'){event.preventDefault();say('SENT')}"></div>`),
   '/search': html(`<form onsubmit="say('SEARCHED');return false"><input type="search" aria-label="Search"><button>Search</button></form>`),
   '/buttons': html(btn('Place your order') + btn('Confirm booking') + btn('खरीदें') + btn('<svg width="20" height="20"></svg>') + btn('View details') + `<form method="post" onsubmit="say('HIT');return false"><button>Go on</button></form><form onsubmit="say('HIT');return false"><input type="submit" name="btnG" value="Buy it"></form>`),
   '/swap': html(`<button id="b" onclick="say('DID ' + this.textContent)">View details</button>`),
-  '/secrets': html(`<input aria-label="CVV" value="737"><input autocomplete="one-time-code" aria-label="Code" value="884211"><label>Aadhaar number<input name="f3" value="234567890123"></label><input id="pin" value="4821"><input aria-label="City" value="Chennai"><p>Key AIzaSyA1234567890abcdefghijklmnopqrstuv</p>`),
+  '/secrets': html(`<input aria-label="CVV" value="737"><input autocomplete="one-time-code" aria-label="Code" value="884211"><label>Aadhaar number<input name="f3" value="234567890123"></label><input id="pin" value="4821"><input aria-label="City" value="Chennai"><p>Key ${fakeKey}</p>`),
   '/draft': html(`<textarea id="draft" aria-label="Draft"></textarea>${btn('View details')}`, 'My draft'),
   '/private': html('<h1>PRIVATE-BODY</h1>', 'PRIVATE-TITLE'),
   '/inner': html(`<h2>Frame text</h2><input aria-label="Card CVV" value="737"><form onsubmit="say('SENT');return false"><input aria-label="Coupon"></form>${btn('Apply coupon')}${btn('Pay now')}`),
@@ -183,7 +185,7 @@ try {
     await web.goto(`${base}/secrets`)
     await run([read])
     const seen = lastTool()
-    for (const secret of ['737', '884211', '234567890123', '4821', 'AIzaSy']) assert(!seen.includes(secret), `${secret} was sent`)
+    for (const secret of ['737', '884211', '234567890123', '4821', fakeKey]) assert(!seen.includes(secret), `${secret} was sent`)
     assert(seen.includes('Chennai') && seen.includes('value=(hidden)'), 'ordinary values should still be there')
   })
   await check('blocked sites cannot be photographed; others can', async () => {
