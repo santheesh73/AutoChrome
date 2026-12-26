@@ -3,6 +3,12 @@ import type { Provider } from './providers'
 export type VoiceReplies = 'voice' | 'always' | 'off'
 
 export interface Settings {
+  reasoningModel?: string
+  rates?: Record<string, { input?: number; output?: number }>
+  localVoice?: boolean
+  localVoiceUrl?: string
+  localVoiceModel?: string
+  persistTasks?: boolean
   /** Which service the main model comes from. */
   provider: Provider
   /** Key for the main provider (not needed for Ollama). */
@@ -58,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 export interface Memory {
+  expiresAt?: number
   id: string
   text: string
   createdAt: number
@@ -89,7 +96,8 @@ export interface Step {
 
 /** Messages from the side panel to the background agent. */
 export type PanelToBg =
-  | { type: 'send'; text: string; windowId: number; viaVoice?: boolean; routine?: string }
+  | { type: 'send'; resume?: boolean; recoveryId?: string; text: string; windowId: number; viaVoice?: boolean; routine?: string }
+  | { type: 'pause'; windowId: number }
   | { type: 'stop'; windowId: number }
   | { type: 'confirm'; id: string; allow: boolean }
   | { type: 'reset'; windowId: number }
@@ -102,7 +110,7 @@ export type BgToPanel =
   | { type: 'confirm_request'; id: string; title: string; detail: string }
   | { type: 'status'; text: string }
   | { type: 'error'; message: string; action?: 'open_settings' }
-  | { type: 'turn_end' }
+  | { type: 'turn_end'; completed?: boolean }
   /** The old conversation is gone; nothing sent before this belongs to the new one. */
   | { type: 'reset_done' }
 

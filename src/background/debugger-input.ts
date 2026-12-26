@@ -52,10 +52,8 @@ export async function realKey(tabId: number, key: string): Promise<void> {
   await send(tabId, 'Input.dispatchKeyEvent', { ...common, type: 'keyUp' })
 }
 
-/** Detaches from every tab (called when a run ends so the debugging bar goes away). */
-export async function detachAll(): Promise<void> {
-  for (const tabId of attached) await chrome.debugger.detach({ tabId }).catch(() => {})
-  attached.clear()
+export async function detachTab(tabId: number): Promise<void> {
+  if (attached.delete(tabId)) await chrome.debugger.detach({ tabId }).catch(() => {})
 }
 
 globalThis.chrome?.debugger?.onDetach?.addListener((source) => {

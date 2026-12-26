@@ -14,7 +14,15 @@ export function ruleFor(ctx: ToolContext, url: string | undefined): SiteRule {
 /** Refuses to read a tab that is (or redirected to) a blocked site. */
 export async function blockedTabMessage(ctx: ToolContext, tabId: number): Promise<string | null> {
   const tab = await chrome.tabs.get(tabId).catch(() => null)
-  return ruleFor(ctx, tab?.url) === 'blocked' ? blockedMessage(hostOf(tab?.url)) : null
+  if (ruleFor(ctx, tab?.url) === 'blocked') return blockedMessage(hostOf(tab?.url))
+  if (tab?.url && /^https?:/.test(tab.url)) {
+    const url = new URL(tab.url)
+    const origin = url.protocol + '//' + url.hostname + '/*'
+    if (!await chrome.permissions.contains({ origins: [origin] })) {
+      return 'Refused: allow ' + url.hostname + ' in Settings → Privacy and security before using page tools.'
+    }
+  }
+  return null
 }
 
 export async function snapshotText(ctx: ToolContext): Promise<string> {
@@ -83,6 +91,8 @@ export const closeTabs = defineTool({
   run: async ({ tab_ids }, ctx) => {
     if (tab_ids.some((id) => isUsersTab(ctx, id))) return 'Refused: a scheduled routine may only close tabs it opened itself.'
     await chrome.tabs.remove(tab_ids)
+    const remaining = await chrome.tabs.query({})
+    if (remaining.some(tab => tab.id != null && tab_ids.includes(tab.id))) return 'Failed: some tabs are still open.'
     if (ctx.tabId != null && tab_ids.includes(ctx.tabId)) {
       const [active] = await chrome.tabs.query({ windowId: ctx.windowId, active: true })
       ctx.tabId = active?.id ?? null
@@ -98,6 +108,7 @@ export const switchTab = defineTool({
   label: (a) => `Switch to tab ${a.tab_id}`,
   run: async ({ tab_id }, ctx) => {
     const tab = ctx.background ? await chrome.tabs.get(tab_id) : await chrome.tabs.update(tab_id, { active: true })
+    if (!ctx.background && !tab?.active) return 'Failed: the requested tab did not become active.'
     ctx.tabId = tab_id
     const blocked = await blockedTabMessage(ctx, tab_id)
     if (blocked) return blocked

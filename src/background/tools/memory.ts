@@ -19,7 +19,7 @@ export const remember = defineTool({
       : `Spidy wants to save this to its memory: "${truncate(a.fact, 120)}". You did not ask it to remember anything.`,
   run: async ({ fact }) => {
     if (/\b(password|passcode|cvv|cvc|pin|otp)\b|\b\d{12,19}\b/i.test(fact)) return 'Refused: that looks like a secret. Spidy does not store passwords, PINs or card numbers.'
-    const memories = await getMemories()
+    const memories = (await getMemories()).filter(m => !m.expiresAt || m.expiresAt > Date.now())
     if (memories.some((m) => m.text.toLowerCase() === fact.toLowerCase())) return 'Already remembered.'
     await setMemories([...memories, { id: uid(), text: fact, createdAt: Date.now() }].slice(-MAX_MEMORIES))
     return `Remembered: "${fact}"`

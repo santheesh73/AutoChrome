@@ -89,16 +89,23 @@ export async function startRecording(rec: Recorder, opts: Parameters<Recorder['s
 
 /** Speech-to-text with Whisper (Groq, or the custom provider's own endpoint). */
 export async function transcribe(blob: Blob, settings: Settings): Promise<string> {
-  const cfg = speechConfig(settings)
+  const local = settings.localVoice
+  const cfg = local ? { baseUrl: settings.localVoiceUrl || 'http://127.0.0.1:8000/v1', key: '' } : speechConfig(settings)
+  if (local && cfg) {
+    const url = new URL(cfg.baseUrl)
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.username || url.password || url.search || url.hash)
+      throw new Error('Choose a local transcription endpoint on localhost or 127.0.0.1.')
+  }
   if (!cfg) throw new Error('Voice needs a Groq key (it does the speech-to-text). Add it in Settings → Voice.')
   const form = new FormData()
   form.append('file', blob, 'speech.webm')
-  form.append('model', settings.sttModel)
+  form.append('model', local ? settings.localVoiceModel || 'whisper-1' : settings.sttModel)
   form.append('response_format', 'json')
   form.append('temperature', '0')
   const res = await fetch(`${apiBase({ baseUrl: cfg.baseUrl })}/audio/transcriptions`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${cfg.key}` },
+    headers: cfg.key ? { Authorization: 'Bearer ' + cfg.key } : {},
+    redirect: 'error',
     body: form,
   })
   const body = (await res.json().catch(() => null)) as { text?: string; error?: { message?: string } } | null
@@ -108,13 +115,16 @@ export async function transcribe(blob: Blob, settings: Settings): Promise<string
   return /^[\s.,!?…-]*$/.test(text) ? '' : text
 }
 
-export function speak(text: string): void {
+export function speak(text: string, local = false): void {
   if (!text.trim() || !('speechSynthesis' in window)) return
   speechSynthesis.cancel()
+  const voice = local ? speechSynthesis.getVoices().find(v => v.localService && v.lang.startsWith(navigator.language.split('-')[0])) : undefined
+  if (local && !voice) return
   // Long replies are split so Chrome doesn't cut speech off midway.
   const chunks = text.match(/[^.!?\n]+[.!?\n]*/g)?.map((s) => s.trim()).filter(Boolean) ?? [text]
   for (const chunk of chunks.slice(0, 40)) {
     const u = new SpeechSynthesisUtterance(chunk)
+    if (voice) u.voice = voice
     u.rate = 1.05
     speechSynthesis.speak(u)
   }

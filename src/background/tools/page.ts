@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { elementMap, formatSnapshot, inspectFrames, runAction, takeSnapshot, waitForLoad } from '../browser'
-import { hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
+import { detachTab, hasDebuggerPermission, realClick, realInsertText, realKey } from '../debugger-input'
 import type { ActionRequest, ActionResult } from '../page-scripts'
 import { clickRisk, enterRisk } from './safety'
 import { blockedTabMessage, ruleFor, snapshotText } from './tabs'
@@ -51,7 +51,7 @@ async function act(ctx: ToolContext, req: ActionRequest): Promise<string> {
   const before = new Set(tabsBefore.map((t) => t.id))
   const frame = (req.kind === 'scroll' ? req.id != null && ctx.elements.get(req.id)?.frameId : ctx.liveFrame) || 0
   // Real input needs screen coordinates, which aren't known inside an embedded frame.
-  const result = !frame && ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req) : await runAction(tabId, req, frame)
+  const result = !frame && ctx.settings.realInput && (await hasDebuggerPermission()) ? await realAction(tabId, req).finally(() => detachTab(tabId)) : await runAction(tabId, req, frame)
   ctx.lastFrame = frame
   if (!result.ok) return `Failed: ${result.message}`
 

@@ -63,7 +63,7 @@ export const Composer = forwardRef<ComposerHandle, { onSubmit: (text: string, vi
     setNotice('')
     stopSpeaking()
     const settings = await getSettings()
-    if (!speechConfig(settings)) return setNotice('Voice needs a Groq key for speech-to-text. Add it in Settings → Voice.')
+    if (!settings.localVoice && !speechConfig(settings)) return setNotice('Voice needs a Groq key for speech-to-text. Add it in Settings → Voice.')
     const rec = new Recorder()
     recorder.current = rec
     setMic({ state: 'recording', level: 0 })

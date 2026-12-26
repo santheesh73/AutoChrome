@@ -49,6 +49,13 @@ function plan(messages) {
   const n = tools.length
   if (process.env.SPIDY_DEBUG && tools.length) console.log(tools[tools.length - 1].content)
   const last = tools[n - 1]?.content ?? ''
+  if (user.includes('research checkpoint')) {
+    if (!n) return { tool: 'update_plan', args: { remaining: ['Check open tabs'] } }
+    if (n === 1) return { tool: 'wait', args: { seconds: 2 } }
+    if (n === 2) return { tool: 'list_tabs', args: {} }
+    if (n === 3) return { tool: 'update_plan', args: { remaining: [] } }
+    return { text: 'Checkpoint finished.' }
+  }
   if (user.includes('take your time')) return n === 0 ? { tool: 'wait', args: { seconds: 9 } } : { text: 'Finished waiting.' }
   if (user.includes('jsnav')) {
     if (n === 0) return { tool: 'navigate', args: { url: 'javascript:alert(document.cookie)' } }
@@ -122,6 +129,12 @@ function sse(res, chunks) {
 
 export function startServer() {
   const server = http.createServer(async (req, res) => {
+    if (req.headers.origin?.startsWith('chrome-extension://')) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin)
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
+      if (req.method === 'OPTIONS') return res.end()
+    }
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/shop.html') return res.end(shop)
     if (url.pathname === '/inject.html')

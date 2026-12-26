@@ -3,6 +3,7 @@ import { visionModelFor } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import type { ToolDef } from '../groq'
 import * as data from './chrome-data'
+import { defineTool } from './types'
 import * as memory from './memory'
 import * as page from './page'
 import * as tabs from './tabs'
@@ -10,6 +11,30 @@ import type { Tool } from './types'
 import { lookAtScreen } from './vision'
 
 const BASE_TOOLS: Tool<any>[] = [
+  defineTool({
+    name: 'update_plan',
+    description: 'Set remaining milestones for complex requests. Remove verified milestones as you go.',
+    schema: z.object({ remaining: z.array(z.string().trim().min(1).max(120)).max(8) }),
+    label: () => 'Update plan',
+    run: async ({ remaining }, ctx) => {
+      ctx.updatePlan?.(remaining)
+      return 'Plan updated.'
+    },
+  }),
+  defineTool({
+    name: 'verify_page',
+    description: 'Check the latest page for expected visible text. Use after actions, before declaring success.',
+    schema: z.object({ expected: z.string().trim().min(2).max(180) }),
+    label: ({ expected }) => 'Verify “' + expected + '”',
+    run: async ({ expected }, ctx) => {
+      const snapshot = await page.readPage.run({ full_text: true }, ctx)
+      if (/^(BLOCKED|Failed|Refused):/i.test(snapshot)) return snapshot
+      const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, ' ')
+      return normalize(snapshot).includes(normalize(expected))
+        ? 'Verified the expected text in the current page snapshot.'
+        : 'Failed: expected text was absent from the page snapshot. Do not repeat a submission.'
+    },
+  }),
   page.readPage,
   page.click,
   page.typeText,

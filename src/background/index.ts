@@ -40,7 +40,10 @@ chrome.runtime.onConnect.addListener((port) => {
     switch (msg.type) {
       case 'send':
         windows.add(msg.windowId)
-        void runAgent({ text: msg.text, windowId: msg.windowId, emit, viaVoice: msg.viaVoice, routine: msg.routine })
+        void runAgent({ text: msg.text, resume: msg.resume, recoveryId: msg.recoveryId, windowId: msg.windowId, emit, viaVoice: msg.viaVoice, routine: msg.routine })
+        break
+      case 'pause':
+        stopRun(msg.windowId, emit, true)
         break
       case 'stop':
         stopRun(msg.windowId)
@@ -49,13 +52,12 @@ chrome.runtime.onConnect.addListener((port) => {
         answerConfirm(msg.id, msg.allow)
         break
       case 'reset':
-        void resetChat(msg.windowId)
-        emit({ type: 'reset_done' })
+        void resetChat(msg.windowId).finally(() => emit({ type: 'reset_done' }))
         break
     }
   })
   // Closing the panel stops whatever it started.
-  port.onDisconnect.addListener(() => windows.forEach(stopRun))
+  port.onDisconnect.addListener(() => windows.forEach(id => stopRun(id, emit, true)))
 })
 
 initRoutines()

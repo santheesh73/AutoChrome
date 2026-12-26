@@ -28,13 +28,13 @@ export default defineManifest({
   options_page: 'src/options/index.html',
   background: { service_worker: 'src/background/index.ts', type: 'module' },
   permissions: [
-    'sidePanel', 'tabs', 'scripting', 'storage', 'activeTab', 'history', 'bookmarks', 'alarms', 'notifications',
+    'sidePanel', 'tabs', 'scripting', 'storage', 'activeTab', 'alarms', 'notifications',
     ...(process.env.SPIDY_TEST_DEBUGGER ? ['debugger' as const] : []),
   ],
   // Only requested if the user turns on "Real input" in Settings.
   // (Test builds with SPIDY_TEST_DEBUGGER=1 get it up front, because tests can't click Chrome's prompt.)
-  ...(process.env.SPIDY_TEST_DEBUGGER ? {} : { optional_permissions: ['debugger'] }),
-  host_permissions: ['<all_urls>'],
+  optional_permissions: ['history', 'bookmarks', ...(process.env.SPIDY_TEST_DEBUGGER ? [] : ['debugger' as const])],
+  optional_host_permissions: ['<all_urls>'],
   commands: {
     _execute_action: {
       suggested_key: { default: 'Ctrl+Shift+Y', mac: 'Command+Shift+Y' },

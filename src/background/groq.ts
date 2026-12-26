@@ -102,6 +102,7 @@ export async function* parseSSE(stream: ReadableStream<Uint8Array>): AsyncGenera
 }
 
 interface StreamOptions {
+  onUsage?: (input: number, output: number) => void
   settings: Settings
   messages: ChatMessage[]
   tools: ToolDef[]
@@ -197,6 +198,10 @@ export async function chatStream(opts: StreamOptions): Promise<{ content: string
           break
         }
         throw new GroqError(500, chunk.error.message ?? 'Groq stream error', chunk.error.code)
+      }
+      const usage = chunk.usage ?? chunk.x_groq?.usage
+      if (Number.isFinite(usage?.prompt_tokens) && Number.isFinite(usage?.completion_tokens)) {
+        opts.onUsage?.(usage.prompt_tokens, usage.completion_tokens)
       }
       const delta = chunk.choices?.[0]?.delta
       if (!delta) continue

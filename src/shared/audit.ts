@@ -18,7 +18,14 @@ export async function getAudit(): Promise<AuditEntry[]> {
   return s.audit ?? []
 }
 
-export async function appendAudit(entry: AuditEntry): Promise<void> {
+let writes = Promise.resolve()
+
+export function appendAudit(entry: AuditEntry): Promise<void> {
+  writes = writes.catch(() => {}).then(() => writeEntry(entry))
+  return writes
+}
+
+async function writeEntry(entry: AuditEntry): Promise<void> {
   const trimmed = { ...entry, label: entry.label.slice(0, 160), note: entry.note?.slice(0, 160) }
   await chrome.storage.local.set({ [KEY]: [...(await getAudit()), trimmed].slice(-MAX) })
 }

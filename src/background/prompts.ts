@@ -1,3 +1,4 @@
+import { relevantMemories } from './tasks'
 import { visionModelFor } from '../shared/providers'
 import { getMemories } from '../shared/settings'
 import { truncate } from '../shared/util'
@@ -5,7 +6,7 @@ import type { ToolContext } from './tools'
 import { ruleFor } from './tools/tabs'
 
 export async function buildSystemPrompt(ctx: ToolContext, unattended = false): Promise<string> {
-  const memories = await getMemories()
+  const memories = relevantMemories(await getMemories(), ctx.userText, ctx.settings.lightMode ? 10 : 40)
   const tabs = await chrome.tabs.query({ windowId: ctx.windowId })
   const own = chrome.runtime.getURL('')
   const webTabs = tabs.filter((t) => !t.url?.startsWith(own))
@@ -21,10 +22,11 @@ Current tab: ${current && ruleFor(ctx, current.url) === 'blocked' ? `[tab ${curr
 Open tabs in this window: ${webTabs.length} (call list_tabs for details)
 
 ## What you remember about the user
-${memories.length ? memories.slice(ctx.settings.lightMode ? -10 : -40).map((m) => `- ${m.text}`).join('\n') : '(nothing yet)'}
+${memories.length ? memories.map((m) => `- ${m.text}`).join('\n') : '(nothing yet)'}
 Use these facts when helpful (for example to fill forms or personalise answers). Save new lasting facts with remember only when the user asks or clearly states a preference.
 ${unattended ? '\n## Unattended run\nThis is a scheduled routine and the user is not watching. You may read the tabs they have open but not change them: load pages with navigate or web_search, which use a separate background tab that is closed at the end. Use open_tab only for pages the user wants to find open afterwards. Do the task, skip anything that needs approval, and finish with a short summary they can read later.\n' : ''}
 ## How to work
+- Verify outcomes before claiming success. Report uncertainty.
 - Questions about "this page" (summarise, explain, translate, find something): call read_page first, then answer from it.
 - To act on a page, call read_page to get numbered elements such as [12] button "Search", then use those numbers with click, type_text, select_option or scroll.
 - Element numbers are valid only for the latest snapshot. Actions return an updated snapshot automatically, so you rarely need read_page twice in a row.

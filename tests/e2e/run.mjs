@@ -1,3 +1,4 @@
+import { withTestGrants } from './fixture.mjs'
 // End-to-end test: loads the built extension into Chromium and drives the side panel and
 // settings page against a local test shop and a scripted fake Groq API (no real key needed).
 //   node tests/e2e/run.mjs                 -> full suite on dist/
@@ -9,14 +10,15 @@ import { loadPlaywright } from '../../scripts/pw.mjs'
 import { requests, startServer } from './mock-server.mjs'
 
 const { chromium } = await loadPlaywright()
-const dist = resolve(process.env.DIST ?? 'dist')
+const build = resolve(process.env.DIST ?? 'dist')
 const realInput = !!process.env.REAL_INPUT
-const shots = resolve('docs')
+const shots = resolve(process.env.SPIDY_SHOTS ?? 'docs')
 mkdirSync(shots, { recursive: true })
 
 const server = await startServer()
 const base = `http://127.0.0.1:${server.address().port}`
 const profile = mkdtempSync(join(tmpdir(), 'spidy-e2e-'))
+const dist = withTestGrants(profile, build)
 const context = await chromium.launchPersistentContext(profile, {
   channel: 'chromium',
   headless: true,
@@ -66,6 +68,7 @@ try {
   const panel = await context.newPage()
   await panel.goto(ext('src/sidepanel/index.html'))
   debugPage = panel
+  panel.setDefaultTimeout(10000)
 
   const ask = async (text) => {
     await panel.getByLabel('Message Spidy').fill(text)
@@ -109,6 +112,17 @@ try {
       await panel.getByText('Spidy needs a Groq API key').waitFor({ state: 'detached', timeout: 5000 })
       await ask('hello')
       await panel.getByText('I live in your browser').waitFor({ timeout: 10000 })
+      await idle()
+    })
+
+    await check('pause, reload and resume a read-only plan', async () => {
+      await ask('Research checkpoint')
+      await panel.getByText('Check open tabs', { exact: true }).waitFor({ timeout: 5000 })
+      await panel.getByRole('button', { name: 'Pause', exact: true }).click()
+      await idle()
+      await panel.reload()
+      await panel.getByRole('button', { name: 'Resume', exact: true }).click({ timeout: 5000 })
+      await panel.getByText('Checkpoint finished.').waitFor({ timeout: 10000 })
       await idle()
     })
 
@@ -439,6 +453,48 @@ try {
       await panel.emulateMedia({ reducedMotion: 'no-preference' })
     })
 
+    await check('library downloads CSV, Excel and PDF and restores a saved chat', async () => {
+      const button = name => panel.getByRole('button', { name, exact: true })
+      await ask('hello library')
+      await panel.getByText(/I live in your browser/).first().waitFor({ timeout: 5000 })
+      await idle()
+      await button('Library').click()
+      panel.once('dialog', dialog => dialog.accept('Sample chat'))
+      await button('Save chat').click()
+      await panel.getByText('Sample chat').waitFor({ timeout: 3000 })
+      for (const format of ['CSV', 'Excel', 'PDF']) {
+        const download = panel.waitForEvent('download', { timeout: 8000 })
+        await button(format).click()
+        const file = await download
+        const bytes = (await import('node:fs')).readFileSync(await file.path())
+        assert(bytes.length > 50 && bytes.toString('utf8', 0, 16).startsWith({ CSV: '\ufeff"Speaker"', Excel: 'PK', PDF: '%PDF' }[format]), format + ' signature')
+      }
+      await button('New chat').click()
+      await button('Library').click()
+      await button('Open').click()
+      await panel.getByText('hello library').waitFor({ timeout: 4000 })
+    })
+    await check('records and replays two requests and tracks usage', async () => {
+      const button = name => panel.getByRole('button', { name, exact: true })
+      await button('Workflows').click()
+      await button('Record requests').click()
+      for (const text of ['hello first', 'hello next']) {
+        await ask(text)
+        await panel.getByText(text, { exact: true }).last().waitFor()
+        await idle()
+      }
+      await panel.getByText('Finish recording').click()
+      await panel.getByPlaceholder('Workflow name').fill('Demo')
+      await button('Save workflow').click()
+      const before = requests.length
+      await button('Replay').click()
+      await panel.waitForTimeout(1500)
+      await idle()
+      assert(requests.length === before + 2, 'replay failed')
+      await button('Usage').click()
+      await panel.getByText(/chat calls/).waitFor({ timeout: 3000 })
+      await button('Chat').click()
+    })
     await check('empty state for a new chat', async () => {
       await panel.getByRole('button', { name: 'New chat' }).click()
       await panel.getByText("Hi, I'm Spidy").waitFor({ timeout: 3000 })

@@ -28,21 +28,21 @@ export function MessageList({ onSuggestion, routines, onRunRoutine }: { onSugges
 
   if (!turns.length) {
     return (
-      <div className="rise flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8 text-center">
+      <div className="rise flex flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-5 text-center">
         <div className="grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-spidy-500/20 to-spidy-900/40 text-spidy-500 shadow-[0_0_48px_-8px] shadow-spidy-500/40 ring-1 ring-spidy-500/25">
           <Logo size={40} className="sway" />
         </div>
         <h1 className="mt-5 text-xl font-semibold tracking-tight text-white">Hi, I'm Spidy</h1>
-        <p className="mt-1.5 max-w-64 text-[13px] leading-relaxed text-ink-400">I can read pages, search, click, type and juggle your tabs. What should I do?</p>
-        <div className="mt-6 flex w-full max-w-80 flex-col gap-2">
+        <p className="mt-1.5 max-w-64 text-[13px] leading-relaxed text-ink-400">Ask about this page, compare sources or run a workflow.</p>
+        <div className="mt-6 grid w-full max-w-96 grid-cols-2 gap-2">
           {SUGGESTIONS.map((s, i) => (
             <button
               key={s.text}
               onClick={() => onSuggestion(s.text)}
               style={{ animationDelay: `${80 + i * 60}ms` }}
-              className="rise-in group flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-left text-[13px] text-ink-200 transition-all hover:-translate-y-px hover:border-spidy-500/40 hover:bg-white/[0.06] hover:text-white"
+              className="rise-in group flex flex-col items-start gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-left text-[13px] text-ink-200 transition-all hover:-translate-y-px hover:border-spidy-500/40 hover:bg-white/[0.06] hover:text-white"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-500 transition-colors group-hover:text-spidy-400" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-spidy-400" aria-hidden="true">
                 <path d={s.icon} />
               </svg>
               <span className="flex-1">{s.text}</span>

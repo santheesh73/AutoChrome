@@ -1,6 +1,7 @@
 {
   "name": "spidy",
   "private": true,
+  "packageManager": "pnpm@10.34.10",
   "version": "0.1.3",
   "type": "module",
   "scripts": {
@@ -16,6 +17,8 @@
     "site:test": "node scripts/test-site.mjs"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
+    "pdfmake": "^0.3.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -30,6 +33,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "^1.66.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",

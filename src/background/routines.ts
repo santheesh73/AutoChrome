@@ -5,6 +5,7 @@ import { truncate, uid } from '../shared/util'
 import { isBusy, runAgent } from './agent'
 
 const ALARM_PREFIX = 'routine:'
+const RETRY_PREFIX = 'retry-routine:'
 
 /** When a daily routine should next fire, as a timestamp. */
 export function nextDailyRun(time: string, now = new Date()): number {
@@ -52,23 +53,28 @@ async function targetWindow(): Promise<number> {
 let queue: Promise<void> = Promise.resolve()
 const queued = new Set<string>()
 /** Runs routines one after another: schedules often line up (every 5 and every 10 minutes), and neither should be skipped. */
-export function runRoutineUnattended(routine: Routine): Promise<void> {
+export function runRoutineUnattended(routine: Routine, scheduled = false): Promise<void> {
   if (queued.has(routine.id)) return queue
   queued.add(routine.id)
   queue = queue
-    .then(() => runNow(routine))
+    .then(() => runNow(routine, scheduled))
     .catch((e) => console.error('[Spidy]', e))
     .finally(() => queued.delete(routine.id))
   return queue
 }
 
 /** Runs a routine in the background (no panel needed) and notifies the user when it's done. */
-async function runNow(routine: Routine): Promise<void> {
+async function runNow(routine: Routine, scheduled: boolean): Promise<void> {
   const windowId = await targetWindow()
   if (isBusy(windowId)) {
+    if (scheduled) {
+      await chrome.alarms.create(RETRY_PREFIX + routine.id, { delayInMinutes: 1 })
+      return
+    }
     notify(routine, `Skipped "${routine.name}" because Spidy was busy.`)
     return
   }
+  if (scheduled) await chrome.alarms.clear(RETRY_PREFIX + routine.id)
   const key = uiKey(windowId)
   const stored = (await chrome.storage.session.get(key)) as Record<string, Turn[] | undefined>
   let turns: Turn[] = [...(stored[key] ?? []), { id: uid(), role: 'user', text: `⏰ ${routine.name}`, parts: [], routine: routine.name }]
@@ -115,14 +121,15 @@ export function initRoutines(): void {
   onStorageKey('routines', () => void syncAlarms())
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (!alarm.name.startsWith(ALARM_PREFIX)) return
-    const routine = (await getRoutines()).find((r) => r.id === alarm.name.slice(ALARM_PREFIX.length))
-    if (!routine?.enabled) return
+    const prefix = alarm.name.startsWith(RETRY_PREFIX) ? RETRY_PREFIX : ALARM_PREFIX
+    if (!alarm.name.startsWith(prefix)) return
+    const routine = (await getRoutines()).find((r) => r.id === alarm.name.slice(prefix.length))
+    if (!routine?.enabled || routine.schedule.kind === 'manual') return
     if (routine.schedule.kind === 'daily' && routine.schedule.weekdaysOnly) {
       const day = new Date().getDay()
       if (day === 0 || day === 6) return
     }
-    await runRoutineUnattended(routine)
+    await runRoutineUnattended(routine, true)
   })
 
   // Clicking a routine notification opens the side panel so the result is right there.

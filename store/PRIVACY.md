@@ -1,6 +1,6 @@
 # Spidy privacy policy
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-26_
 
 Spidy is a browser extension that lets an AI model read and act on web pages for you. It has no server of its own. The developer does not receive, store or sell any of your data.
 
@@ -14,7 +14,7 @@ When you give Spidy a task, it sends the following to the AI provider **you choo
 
 Your API key is sent only to the provider's address, over https. With Ollama, requests go to your own computer.
 
-**Voice.** If you use the microphone, the recording is sent to Groq for speech-to-text, using your Groq key. The optional "Hey Spidy" wake word uses Chrome's built-in speech recognition, which may send audio to Google while listening. It is off by default.
+**Voice.** The microphone uses Groq or your custom transcription provider by default. Local voice mode sends recordings to a loopback transcription server, disables the wake word and sends the resulting text to your selected chat provider. The optional "Hey Spidy" wake word uses Chrome's built-in speech recognition, which may send audio to Google while listening. It is off by default.
 
 Each provider handles data under its own terms. For example, free tiers of some providers may use prompts to improve their products. Avoid using Spidy on private pages with such a provider, or add those sites to Spidy's **Blocked sites** list.
 
@@ -24,9 +24,11 @@ Everything below stays in your browser profile (`chrome.storage`) and never leav
 - your settings and API keys (local storage, not synced);
 - memories you asked Spidy to keep, and saved routines;
 - an activity log of Spidy's actions (last 200 entries);
-- the current chat history (session storage, cleared when the browser closes).
+- the current chat and active task in browser session storage,
+- conversations you explicitly save, recorded workflow requests you save, and usage statistics for up to 500 chat calls in local storage,
+- when restart recovery is enabled, a local backup of read-only task context including the original URL, messages and page results. A recovered task sends that context to the original provider when you resume it. Turning recovery off and saving removes those backups.
 
-**Settings → Privacy and security → Delete everything** erases all of it.
+**Settings → Privacy and security → Delete everything** clears extension storage. Downloaded CSV, Excel and PDF files remain in your downloads folder.
 
 ## What Spidy does not do
 - It does not collect analytics, telemetry or crash reports.
@@ -36,7 +38,7 @@ Everything below stays in your browser profile (`chrome.storage`) and never leav
 - It asks for your approval before buying, sending, posting, deleting or submitting, and before acting on banking and other sensitive sites.
 
 ## Permissions
-Spidy requests broad access because it works on whatever site you ask it to. The reason for each permission is listed in the extension's store page and in `store/PERMISSIONS.md`. Spidy only reads or acts on a page when you give it a task.
+Website access, bookmarks and history are optional. You can grant individual sites or all sites and revoke access in Settings. The tabs permission still lets Spidy see tab titles and addresses. The reason for each permission is listed in the extension's store page and in `store/PERMISSIONS.md`. Spidy only reads or acts on a page when you give it a task.
 
 ## Contact
 Questions: open an issue at https://github.com/santheesh73/AutoChrome/issues

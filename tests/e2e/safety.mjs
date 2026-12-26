@@ -1,3 +1,4 @@
+import { withTestGrants } from './fixture.mjs'
 // Safety regression suite: approvals, secrets, blocked sites and scheduled routines, against hostile pages
 // and a scripted model. Each check states what must NOT happen.
 //   node tests/e2e/safety.mjs                            -> dist/
@@ -9,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { loadPlaywright } from '../../scripts/pw.mjs'
 
 const { chromium } = await loadPlaywright()
-const dist = resolve(process.env.DIST ?? 'dist')
+const build = resolve(process.env.DIST ?? 'dist')
 const html = (body, title = 'Test') => `<!doctype html><meta charset="utf-8"><title>${title}</title>${body}<p id="s"></p><script>const say = (t) => (document.getElementById('s').textContent = t)</script>`
 const btn = (label, extra = '') => `<button ${extra} onclick="say('HIT')">${label}</button>`
 // Made up, and put together here so that secret scanners don't mistake this file for a leak.
@@ -54,6 +55,7 @@ const { port } = server.address()
 const base = `http://127.0.0.1:${port}`
 
 const profile = mkdtempSync(join(tmpdir(), 'spidy-safety-'))
+const dist = withTestGrants(profile, build)
 const context = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: { width: 420, height: 780 },
   args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`, '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-proxy-server'],

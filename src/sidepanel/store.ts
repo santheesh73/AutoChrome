@@ -8,6 +8,7 @@ export type { Part, Turn }
 interface State {
   turns: Turn[]
   busy: boolean
+  completed?: boolean
   windowId: number | null
   addUser: (text: string, viaVoice?: boolean) => void
   apply: (msg: BgToPanel) => void
@@ -26,7 +27,7 @@ export const useStore = create<State>((set) => ({
   apply: (msg) =>
     set((s) => ({
       turns: reduceTurns(s.turns, msg),
-      ...(msg.type === 'turn_start' ? { busy: true } : msg.type === 'turn_end' ? { busy: false } : {}),
+      ...(msg.type === 'turn_start' ? { busy: true } : msg.type === 'turn_end' ? { busy: false, completed: !!msg.completed } : {}),
     })),
 
   answerConfirm: (id, allow) =>

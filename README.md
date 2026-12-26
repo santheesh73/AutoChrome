@@ -19,6 +19,15 @@ clicks, types and manages your tabs for you. It runs on the AI provider you choo
    and lists the models available to you.
 5. Click the Spidy icon in the toolbar (pin it first) or press **Ctrl+Shift+Y** / **⌘+Shift+Y**.
 
+## Access and workspace
+
+In Settings → Privacy and security, allow the websites you want Spidy to use. History and bookmarks have separate switches. To resume a read-only task after closing Chrome, enable restart recovery and save. Reopen the original URL and choose Recover in Library with the same provider selected.
+
+- **Library** saves searchable chats on this computer and exports CSV, Excel or PDF files.
+- **Workflows** records chat requests for replay. Separate requests with a line containing three hyphens. Use {{topic}} to prompt for a value.
+- **Usage** tracks up to 500 chat calls. Enter per-model prices in Settings for cost estimates.
+- **Local voice** requires an OpenAI-compatible transcription service on localhost or 127.0.0.1. Transcripts go to your chat provider.
+
 ## Try it
 
 - "Summarise this page"
@@ -89,7 +98,7 @@ tests/
 pnpm dev          # Vite + hot reload; load dist/ as unpacked once
 pnpm typecheck
 pnpm test         # unit tests
-pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm add -D playwright && npx playwright install chromium)
+pnpm build && pnpm e2e   # end-to-end (needs Playwright: pnpm exec playwright install chromium)
 ```
 
 ## Tips
@@ -115,7 +124,7 @@ The live run passed with `openai/gpt-oss-120b`: chat, page reading, search, appr
 ## Notes
 
 - Groq free-tier limits (~8k tokens/min) can slow multi-step tasks; Spidy retries automatically, and sends less of a page when it is too long for the plan.
-- Not yet done: Chrome Web Store packaging.
+- Run `node tests/e2e/restart.mjs` after building to check fresh permissions and recovery across browser restarts.
 
 ## Providers
 | Provider | Key | Notes |

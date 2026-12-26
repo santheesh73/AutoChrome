@@ -21,6 +21,7 @@ export const searchHistory = defineTool({
   }),
   label: (a) => (a.query ? `Search history: ${truncate(a.query, 40)}` : 'Recent history'),
   run: async ({ query, days, max_results }, ctx) => {
+    if (!chrome.history) return 'Refused: enable History in Settings → Privacy and security.'
     const found = await chrome.history.search({
       text: query,
       startTime: Date.now() - (days ?? 7) * 86_400_000,
@@ -40,6 +41,7 @@ export const searchBookmarks = defineTool({
   schema: z.object({ query: z.string() }),
   label: (a) => `Search bookmarks: ${truncate(a.query, 40)}`,
   run: async ({ query }, ctx) => {
+    if (!chrome.bookmarks) return 'Refused: enable Bookmarks in Settings → Privacy and security.'
     const { items, note } = hideBlocked(ctx, (await chrome.bookmarks.search(query)).filter((b) => b.url).slice(0, 30))
     if (!items.length) return 'No matching bookmarks.' + note
     return items.map((b) => `- ${truncate(b.title || '(untitled)', 80)} — ${b.url}`).join('\n') + note
@@ -52,6 +54,7 @@ export const addBookmark = defineTool({
   schema: z.object({ url: z.string().optional(), title: z.string().optional() }),
   label: (a) => `Bookmark ${a.title ? truncate(a.title, 40) : 'this page'}`,
   run: async ({ url, title }, ctx) => {
+    if (!chrome.bookmarks) return 'Refused: enable Bookmarks in Settings → Privacy and security.'
     let finalUrl = url?.trim()
     if (finalUrl && !/^[a-z][\w+.-]*:/i.test(finalUrl)) finalUrl = `https://${finalUrl}`
     if (finalUrl && !isSafeNavigationUrl(finalUrl)) return 'Failed: Spidy only bookmarks web pages (http or https addresses).'
@@ -65,6 +68,8 @@ export const addBookmark = defineTool({
     }
     if (!finalUrl) return 'Failed: no URL to bookmark.'
     const b = await chrome.bookmarks.create({ url: finalUrl, title: finalTitle ?? finalUrl })
+    const [saved] = await chrome.bookmarks.get(b.id)
+    if (!saved || saved.url !== b.url) return 'Failed: could not verify the saved bookmark. Check bookmarks before trying again.'
     return `Bookmarked "${b.title}" (${b.url}) in "Other bookmarks".`
   },
 })

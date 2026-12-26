@@ -3,6 +3,7 @@ import type { Settings } from '../../shared/types'
 import type { LiveElement, PageElement } from '../page-scripts'
 
 export interface ToolContext {
+  updatePlan?: (remaining: string[]) => void
   windowId: number
   /** The tab Spidy is currently working in (null when no web page is open). */
   tabId: number | null

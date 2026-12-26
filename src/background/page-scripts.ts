@@ -405,6 +405,7 @@ export async function performAction(req: ActionRequest, secret: SecretPatterns):
       else el.value = next
       el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
+      if (el.value !== next) return { ok: false, message: 'The field rejected or changed the value. Check the field before continuing.' }
     } else if (el.isContentEditable) {
       if (req.clear !== false) document.execCommand('selectAll', false)
       document.execCommand('insertText', false, text)
@@ -435,6 +436,7 @@ export async function performAction(req: ActionRequest, secret: SecretPatterns):
     el.value = opt.value
     el.dispatchEvent(new Event('input', { bubbles: true }))
     el.dispatchEvent(new Event('change', { bubbles: true }))
+    if (el.value !== opt.value) return { ok: false, message: 'The selection did not persist.' }
     return { ok: true, message: `Selected "${opt.text.trim()}" in [${req.id}].` }
   }
 

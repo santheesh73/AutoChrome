@@ -121,9 +121,38 @@ export function Options() {
       setSaved(false)
       return
     }
+    if (s.localVoice) {
+      try {
+        const url = new URL(s.localVoiceUrl || 'http://127.0.0.1:8000/v1')
+        if (validateBaseUrl(url.href) || !['localhost', '127.0.0.1'].includes(url.hostname) || url.username || url.password || url.search || url.hash) throw new Error()
+      } catch {
+        setSaveError('Enter a local transcription address using localhost or 127.0.0.1.')
+        return
+      }
+    }
+    const origins = [baseUrl]
+    if (s.localVoice) origins.push(s.localVoiceUrl || 'http://127.0.0.1:8000/v1')
+    else if (s.voiceKey && (s.provider === 'gemini' || s.provider === 'ollama')) origins.push(PROVIDERS.groq.baseUrl)
+    const patterns = origins.map(value => {
+      const url = new URL(value)
+      return url.protocol + '//' + url.hostname + '/*'
+    })
+    try {
+      if (!await chrome.permissions.request({ origins: [...new Set(patterns)] })) {
+        setSaveError('Chrome needs access to the selected API address. Allow it to connect.')
+        return
+      }
+    } catch (error) {
+      setSaveError(String(error))
+      return
+    }
     setSaveError('')
     const trimmed = { ...s, apiKey: s.apiKey.trim(), voiceKey: s.voiceKey.trim(), baseUrl, blockedSites: parseSiteList(blockedText), askSites: parseSiteList(askText) }
     setS(await saveSettings(trimmed))
+    if (!trimmed.persistTasks) {
+      const data = await chrome.storage.local.get(null)
+      await chrome.storage.local.remove(Object.keys(data).filter(k => k.startsWith('recovery:')))
+    }
     setBlockedText(trimmed.blockedSites.join('\n'))
     setAskText(trimmed.askSites.join('\n'))
     setSaved(true)
@@ -144,6 +173,7 @@ export function Options() {
       model: prev?.model ?? info.defaultModel,
       baseUrl: next === 'custom' ? (prev?.baseUrl ?? '') : info.baseUrl,
       visionModel: '',
+      reasoningModel: '',
     })
     setCheck({ state: 'idle' })
     setSaved(false)
@@ -253,12 +283,36 @@ export function Options() {
         ) : (
           <input id="model" value={s.model} onChange={(e) => update({ model: e.target.value })} className={`${input} mt-2.5 font-mono`} />
         )}
+        <label className="mt-4 block text-[13px]">Model for research and multi-step tasks
+          <input list="models" className={input} value={s.reasoningModel ?? ''} placeholder="Use the main model" onChange={e => update({ reasoningModel: e.target.value })} />
+          <datalist id="models">{chat.map(model => <option key={model} value={model} />)}</datalist>
+        </label>
+        <p className={hint}>Long prompts, comparisons and multi-step requests use this model on the same provider.</p>
+        {[...new Set([s.model, s.reasoningModel?.trim()])].map(model => {
+          if (!model) return null
+          const key = s.provider + '/' + model
+          const rate = s.rates?.[key]
+          return <fieldset key={key} className="mt-4 grid grid-cols-2 gap-2 text-xs">
+            <legend className="mb-1 text-ink-400">{model} · USD per million tokens</legend>
+            {(['input', 'output'] as const).map(side => <label key={side} className="capitalize">{side}
+              <input className={input} type="number" min="0" step="any" placeholder="Unpriced" value={rate?.[side] ?? ''}
+                onChange={e => update({ rates: { ...s.rates, [key]: { ...rate, [side]: e.target.value ? Math.max(0, Number(e.target.value)) : undefined } } })} />
+            </label>)}
+          </fieldset>
+        })}
         {modelMissing && <p className="mt-1.5 text-[12.5px] text-amber-300">"{s.model}" isn't offered for this key. Choose another model.</p>}
       </section>
 
       <section className={card} id="voice">
         <h2 className={h2}>Voice</h2>
-        <p className={hint}>Tap the mic in the panel or press Ctrl+Shift+U. Speech is transcribed by Whisper on Groq.</p>
+        <p className={hint}>Tap the mic in the panel or press Ctrl+Shift+U. Choose your transcription service below.</p>
+        <label className="mt-4 block"><input type="checkbox" checked={!!s.localVoice} onChange={e => update({ localVoice: e.target.checked, wakeWord: false })} /> Local voice processing</label>
+        {s.localVoice && <div className="mt-2 space-y-2">
+          <p className={hint}>Requires a running OpenAI-compatible transcription server on this computer. Audio stays local. The transcript goes to your selected chat provider. Wake word is disabled and spoken replies require an installed local voice.</p>
+          <label className="block">Local API base<input className={input} value={s.localVoiceUrl ?? ''} placeholder="http://127.0.0.1:8000/v1" onChange={e => update({ localVoiceUrl: e.target.value })} /></label>
+          <label className="block">Local model<input className={input} value={s.localVoiceModel ?? ''} placeholder="whisper-1" onChange={e => update({ localVoiceModel: e.target.value })} /></label>
+        </div>}
+        {!s.localVoice && <>
         {(s.provider === 'gemini' || s.provider === 'ollama') && (
           <>
             <label htmlFor="voicekey" className="mt-4 block text-[13px] font-medium text-white">Groq key for voice (optional)</label>
@@ -285,6 +339,7 @@ export function Options() {
             </span>
           </span>
         </label>
+        </>}
         <label htmlFor="voiceReplies" className="mt-4 block text-[13px] font-medium text-white">Read replies aloud</label>
         <select id="voiceReplies" value={s.voiceReplies} onChange={(e) => update({ voiceReplies: e.target.value as Settings['voiceReplies'] })} className={`${input} mt-2`}>
           <option value="voice">When I speak to Spidy</option>
@@ -354,7 +409,9 @@ export function Options() {
 
       <section className={card} id="security">
         <h2 className={h2}>Privacy and security</h2>
-        <p className={hint}>What Spidy is allowed to touch, and what it did.</p>
+        <Access />
+        <label className="mt-4 block"><input type="checkbox" checked={!!s.persistTasks} onChange={e => update({ persistTasks: e.target.checked })} /> Recover read-only tasks after restart</label>
+        <p className={hint}>Stores prompts, page results and the original URL on this computer. Resume from Library with the original page open. Turning this off and saving deletes backups.</p>
         <label className="mt-4 flex items-start gap-3">
           <input type="checkbox" checked={s.askOnSensitive} onChange={(e) => update({ askOnSensitive: e.target.checked })} className="mt-1 size-4 accent-spidy-500" />
           <span>
@@ -414,7 +471,16 @@ function Memories() {
         {items.length === 0 && <li className="text-[12.5px] text-ink-500">Nothing remembered yet.</li>}
         {items.map((m) => (
           <li key={m.id} className="flex items-start gap-2 rounded-lg border border-ink-800 bg-ink-950 px-3 py-2 text-[13px]">
-            <span className="flex-1 text-ink-100">{m.text}</span>
+            <span className="flex-1 text-ink-100"><span>{m.text}</span>
+              <small className="block text-ink-400">{m.expiresAt ? (m.expiresAt <= Date.now() ? 'Expired' : 'Expires ' + new Date(m.expiresAt).toLocaleDateString()) : 'Saved until removed'}</small>
+            </span>
+            <button onClick={() => {
+              const text = window.prompt('Edit memory', m.text)?.trim()
+              if (text) void setMemories(items.map(x => x.id === m.id ? { ...x, text } : x))
+            }}>Edit</button>
+            <button onClick={() => void setMemories(items.map(x => x.id === m.id ? { ...x, expiresAt: m.expiresAt ? undefined : Date.now() + 30 * 86400000 } : x))}>
+              {m.expiresAt ? 'Keep' : 'Expire in 30 days'}
+            </button>
             <button onClick={() => void setMemories(items.filter((x) => x.id !== m.id))} className="text-[12px] text-ink-500 hover:text-red-300" aria-label={`Forget ${m.text}`}>
               Forget
             </button>
@@ -598,4 +664,40 @@ function DeleteData() {
       {done && <span className="ml-3 text-[13px] text-emerald-400">Deleted.</span>}
     </section>
   )
+}
+
+function Access() {
+  const [grants, setGrants] = useState<chrome.permissions.Permissions>({})
+  const [domain, setDomain] = useState('')
+  const [notice, setNotice] = useState('')
+  useEffect(() => { void chrome.permissions.getAll().then(setGrants) }, [])
+  async function toggle(request: chrome.permissions.Permissions, granted: boolean) {
+    try {
+      const accepted = granted ? await chrome.permissions.remove(request) : await chrome.permissions.request(request)
+      setNotice(accepted ? '' : 'Chrome declined the permission change.')
+      setGrants(await chrome.permissions.getAll())
+    } catch (e) { setNotice(String(e)) }
+  }
+  return <div className="mt-3 space-y-2 text-[13px]">
+    <p className={hint}>These controls update Chrome permissions immediately. Allow a website before using page tools there. Add your model API origin for cross-origin requests.</p>
+    {(['history', 'bookmarks'] as const).map(permission => {
+      const enabled = grants.permissions?.includes(permission) ?? false
+      return <label key={permission} className="block capitalize"><input type="checkbox" checked={enabled} onChange={() => void toggle({ permissions: [permission] }, enabled)} /> {permission}</label>
+    })}
+    <div className="flex gap-2">
+      <input className={input} aria-label="Website address" value={domain} placeholder="https://example.com" onChange={e => setDomain(e.target.value)} />
+      <button className="shrink-0 text-ink-100" onClick={() => {
+        try {
+          const url = new URL(domain.includes('://') ? domain : 'https://' + domain)
+          if (!['http:', 'https:'].includes(url.protocol) || url.hostname.includes('*')) throw new Error()
+          void toggle({ origins: [url.protocol + '//' + url.hostname + '/*'] }, false)
+        } catch { setNotice('Enter a valid HTTP or HTTPS site.') }
+      }}>Allow site</button>
+    </div>
+    <button className="text-ink-100" onClick={() => void toggle({ origins: ['<all_urls>'] }, false)}>Allow all sites for browsing and screenshots</button>
+    {grants.origins?.map(origin => <div key={origin} className="flex justify-between gap-2 break-all">{origin}
+      <button onClick={() => void toggle({ origins: [origin] }, true)}>Revoke</button>
+    </div>)}
+    {notice && <p role="alert">{notice}</p>}
+  </div>
 }
